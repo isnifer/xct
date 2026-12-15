@@ -1,0 +1,5 @@
+{
+  "$schema": "../../schema/xct.config.schema.json",
+  "macs": { "mac": {} },
+  "runs": [{ "name": "snapshots", "devices": ["mac"] }]
+}

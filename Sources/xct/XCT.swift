@@ -12,7 +12,7 @@ struct XCT: ParsableCommand {
       passed, 1 a test failed or none matched, 2 the build failed, 64 bad usage, 70 a tool failed, 78 bad \
       configuration, 130 interrupted.
       """,
-    version: "0.8.0",
+    version: "0.9.0",
     subcommands: [Run.self, Watch.self, List.self, Doctor.self],
     defaultSubcommand: Run.self)
 }
@@ -73,6 +73,10 @@ struct Run: ParsableCommand {
   @OptionGroup var output: Output
   @Flag(help: "Stop at the first failed test.") var bail = false
   @Flag(help: "Exit with 0 when no test matches.") var passWithNoTests = false
+  @Flag(
+    name: [.short, .long],
+    help: "Rewrite the snapshots that do not match their reference (swift-snapshot-testing).")
+  var update = false
 
   func run() throws {
     Interruption.install()
@@ -83,7 +87,8 @@ struct Run: ParsableCommand {
     defer { runner.shutDownSimulators() }
     let reports = try runAll(
       steps, runner: runner, reporter: reporter,
-      options: RunOptions(filters: Selection.split(filters), bail: bail, passWithNoTests: passWithNoTests))
+      options: RunOptions(
+        filters: Selection.split(filters), bail: bail, passWithNoTests: passWithNoTests, updateSnapshots: update))
     reporter.finished(reports)
     throw ExitCode(reports.map { $0.outcome.exitCode }.max() ?? 0)
   }

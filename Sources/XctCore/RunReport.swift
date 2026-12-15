@@ -25,7 +25,7 @@ public struct TestResult: Codable, Equatable, Sendable {
   /// The suite path inside the target, nested suites joined by `/`.
   public let suite: String
   public let name: String
-  public let status: TestStatus
+  public var status: TestStatus
   public let duration: Double
   public var issues: [Issue]
 }
@@ -56,6 +56,7 @@ public struct RunReport: Codable, Sendable {
   public var errors: [Issue]
   public var logPath: String
   public var resultBundlePath: String?
+  public var snapshots = SnapshotSummary([])
 
   public func count(_ status: TestStatus) -> Int { tests.count { $0.status == status } }
 }

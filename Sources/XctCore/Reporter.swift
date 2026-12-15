@@ -101,6 +101,14 @@ public final class TextReporter: Reporter {
       for error in report.errors { write("\n\(style.badge("ERROR", "41")) \(describe(error))") }
       write(style.dim("\n log: \(report.logPath)"))
     }
+    let recorded = report.snapshots.entries.filter { $0.change != .failed }
+    if !recorded.isEmpty {
+      write("")
+      for entry in recorded {
+        let file = entry.file.map { $0.hasPrefix(directory + "/") ? String($0.dropFirst(directory.count + 1)) : $0 }
+        write(" \(style.green(entry.change == .written ? "+" : "~")) \(entry.test)" + (file.map { style.dim(" ❯ \($0)") } ?? ""))
+      }
+    }
     var counts: [String] = []
     if !failed.isEmpty { counts.append(style.red("\(failed.count) failed")) }
     counts.append(style.green("\(report.count(.passed)) passed"))
@@ -112,6 +120,14 @@ public final class TextReporter: Reporter {
     default: break
     }
     write(" \(style.dim("Tests"))     \(counts.joined(separator: style.dim(" | "))) \(style.dim("(\(report.tests.count))"))")
+    if !report.snapshots.entries.isEmpty {
+      let snapshots = [
+        (Snapshots.Change.written, style.green), (.updated, style.green), (.failed, style.red),
+      ].compactMap { change, paint in
+        report.snapshots.count(change) > 0 ? paint("\(report.snapshots.count(change)) \(change.rawValue)") : nil
+      }
+      write(" \(style.dim("Snapshots")) \(snapshots.joined(separator: style.dim(" | ")))")
+    }
     write(
       " \(style.dim("Duration"))  \(formatDuration(report.buildDuration + report.testDuration)) "
         + style.dim("(build \(formatDuration(report.buildDuration)), tests \(formatDuration(report.testDuration)))"))

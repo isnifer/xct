@@ -63,6 +63,8 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
   not ask for.
 - `xct <text>…` runs only tests whose `Target/Suite/test()` contains one of the texts. `xct list [text…]` prints the
   identifiers.
+- Snapshot tests (swift-snapshot-testing): a missing reference is written and the test passes; a changed one fails
+  with a diff. When the change is intended, `xct -u` rewrites it; never edit a reference by hand.
 - `xct --bail` stops at the first failure; `xct watch` reruns on file changes (interactive use only, it never exits).
 - For a machine-readable result use `xct --reporter json`: standard output is one JSON document with `success` and
   per run `outcome`, `tests` (each with `id`, `status`, `duration`, `issues` with `message`, `file`, `line`) and

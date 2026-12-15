@@ -7,11 +7,14 @@ public struct RunOptions: Sendable {
   public var bail: Bool
   /// No matching test is a success, not a failure.
   public var passWithNoTests: Bool
+  /// Rewrite snapshots that do not match their reference.
+  public var updateSnapshots: Bool
 
-  public init(filters: [String] = [], bail: Bool = false, passWithNoTests: Bool = false) {
+  public init(filters: [String] = [], bail: Bool = false, passWithNoTests: Bool = false, updateSnapshots: Bool = false) {
     self.filters = filters
     self.bail = bail
     self.passWithNoTests = passWithNoTests
+    self.updateSnapshots = updateSnapshots
   }
 }
 
@@ -54,11 +57,13 @@ public final class Runner {
     report.logPath = log.path
     report.resultBundlePath = bundle.path
     var live: [TestResult] = []
+    var testEnvironment = run.testEnvironment
+    if let mode = Snapshots.recordMode(update: options.updateSnapshots) { testEnvironment[Snapshots.recordVariable] = mode }
     let started = Date()
     let status = try Xcodebuild.run(
       .init(
         arguments: ["test-without-building"] + setup.arguments + onlyTesting + ["-resultBundlePath", bundle.path],
-        directory: setup.directory, log: log, testEnvironment: run.testEnvironment),
+        directory: setup.directory, log: log, testEnvironment: testEnvironment),
       stream: setup.artifacts.appending(path: "test-stream.json"), warn: reporter.warn
     ) { event in
       switch event {
@@ -86,8 +91,12 @@ public final class Runner {
         report.errors.append(Issue(message: "cannot read the result bundle, the report lists only what ran: \(error)"))
       }
     }
+    report.snapshots = SnapshotSummary(report.tests)
+    let failedBeforeSnapshots = report.count(.failed)
+    report.tests = report.tests.map(Snapshots.settle)
     let failed = report.count(.failed) > 0
-    if status != 0, !failed {
+    // xcodebuild exits nonzero for the tests the library failed for recording a snapshot; that is no error.
+    if status != 0, failedBeforeSnapshots == 0 {
       let errors = Xcodebuild.errors(inLog: log)
       report.errors += errors.isEmpty ? [Issue(message: "xcodebuild exited with \(status)")] : errors
     }

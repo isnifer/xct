@@ -102,3 +102,54 @@ private func resource(_ name: String) throws -> Data {
       ])
   }
 }
+
+@Suite struct SnapshotTests {
+  // The messages swift-snapshot-testing 1.19.7 fails a test with (Sources/SnapshotTesting/AssertSnapshot.swift).
+  let recorded = """
+    Record mode is on. Automatically recorded snapshot: …
+
+    open "file:///work/Tests/__Snapshots__/A/testB.1.png"
+
+    Turn record mode off and re-run "testB" to assert against the newly-recorded snapshot
+    """
+  let new = """
+    No reference was found on disk. Automatically recorded snapshot: …
+
+    open "file:///work/Tests/__Snapshots__/A/testB.1.png"
+
+    Re-run "testB" to assert against the newly-recorded snapshot.
+    """
+  let refused = "No reference was found on disk. New snapshot was not recorded because recording is disabled"
+  let changed = "Snapshot does not match reference.\n\n@@ -1 +1 @@"
+  let rewritten = "Snapshot \"dark\" does not match reference. A new snapshot was automatically recorded.\n\n@@ -1 +1 @@"
+
+  @Test func messagesTellWhatHappenedToTheSnapshot() {
+    #expect(Snapshots.change(of: recorded) == .written)
+    #expect(Snapshots.change(of: new) == .written)
+    #expect(Snapshots.change(of: refused) == .failed)
+    #expect(Snapshots.change(of: changed) == .failed)
+    #expect(Snapshots.change(of: rewritten) == .updated)
+    #expect(Snapshots.change(of: "XCTAssertEqual failed") == nil)
+    #expect(Snapshots.file(in: new) == "/work/Tests/__Snapshots__/A/testB.1.png")
+  }
+
+  func test(_ messages: [String]) -> TestResult {
+    TestResult(
+      id: "T/A/testB()", target: "T", suite: "A", name: "testB()", status: .failed, duration: 0,
+      issues: messages.map { Issue(message: $0) })
+  }
+
+  @Test func aTestThatOnlyRecordedSnapshotsPasses() {
+    #expect(Snapshots.settle(test([new, rewritten])).status == .passed)
+    #expect(Snapshots.settle(test([new, changed])).status == .failed)
+    #expect(Snapshots.settle(test([new, "XCTAssertEqual failed"])).status == .failed)
+    #expect(Snapshots.settle(test([])).status == .failed)
+  }
+
+  @Test func updateRewritesAndCINeverWrites() {
+    #expect(Snapshots.recordMode(update: true, environment: ["CI": "true"]) == "failed")
+    #expect(Snapshots.recordMode(update: false, environment: ["CI": "true"]) == "never")
+    #expect(Snapshots.recordMode(update: false, environment: ["CI": "false"]) == nil)
+    #expect(Snapshots.recordMode(update: false, environment: [:]) == nil)
+  }
+}

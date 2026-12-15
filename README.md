@@ -102,6 +102,7 @@ xct --run ui --device ipad        # some runs, some devices, physical ones inclu
 xct --run tv --physical           # also on the physical devices of the chosen runs
 xct Login Checkout/testPays       # only tests whose Target/Suite/test() contains one of these
 xct --bail                        # stop at the first failed test
+xct -u                            # rewrite the snapshots that do not match
 xct --reporter verbose            # a line per test instead of per suite
 xct --reporter json               # one JSON document on standard output, nothing else
 xct watch                         # run again on every file change
@@ -111,6 +112,17 @@ xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 ```
 
 Colors appear only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on.
+
+## Snapshots
+
+xct understands [swift-snapshot-testing](https://github.com/pointfreeco/swift-snapshot-testing) the way vitest
+handles its own snapshots:
+
+- A snapshot without a reference is written and its test passes; the report lists it with `+` and its file.
+- A snapshot that does not match fails its test with the library's diff. `xct -u` rewrites it, lists it with `~` and
+  the test passes.
+- On CI (`CI` set) nothing is written: a missing reference fails, so a forgotten reference never passes unnoticed.
+- The summary counts them: `Snapshots 1 written | 2 updated | 1 failed`.
 
 ## Exit status
 

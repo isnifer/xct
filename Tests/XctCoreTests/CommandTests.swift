@@ -22,15 +22,40 @@ struct CommandTests {
     process.executableURL = binary
     process.arguments = arguments
     process.currentDirectoryURL = Self.package.appending(path: "Fixtures/\(fixture)")
-    process.environment = ProcessInfo.processInfo.environment.filter {
-      $0.key != "FORCE_COLOR"
-    }
+    // CI keeps snapshot tests from writing references; these tests check what a developer's machine does.
+    process.environment = ProcessInfo.processInfo.environment.filter { $0.key != "FORCE_COLOR" && $0.key != "CI" }
     let pipe = Pipe()
     process.standardOutput = pipe
     try process.run()
     let output = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     return Result(status: process.terminationStatus, output: String(decoding: output, as: UTF8.self))
+  }
+
+  /// Like vitest: a missing reference is written and the test passes, a changed one fails, `--update` rewrites it.
+  @Test func snapshotsAreWrittenComparedAndUpdated() throws {
+    let references = Self.package.appending(path: "Fixtures/Snapshots/Tests/SnapshotsTests/__Snapshots__")
+    let reference = references.appending(path: "GreetingTests/testGreets.1.txt")
+    try? FileManager.default.removeItem(at: references)
+
+    let written = try xct([], in: "Snapshots")
+    #expect(written.status == 0)
+    #expect(written.output.contains(" + SnapshotsTests/GreetingTests/testGreets() ❯ Tests/SnapshotsTests/__Snapshots__/GreetingTests/testGreets.1.txt"))
+    #expect(written.output.contains(" Snapshots 1 written"))
+    #expect(try String(contentsOf: reference, encoding: .utf8) == "Hello, xct")
+
+    try "Hello, someone else".write(to: reference, atomically: true, encoding: .utf8)
+    let changed = try xct([], in: "Snapshots")
+    #expect(changed.status == 1)
+    #expect(changed.output.contains("FAIL SnapshotsTests/GreetingTests/testGreets()"))
+    #expect(changed.output.contains(" Snapshots 1 failed"))
+
+    let updated = try xct(["-u"], in: "Snapshots")
+    #expect(updated.status == 0)
+    #expect(updated.output.contains(" ~ SnapshotsTests/GreetingTests/testGreets()"))
+    #expect(updated.output.contains(" Snapshots 1 updated"))
+    #expect(try String(contentsOf: reference, encoding: .utf8) == "Hello, xct")
+    try FileManager.default.removeItem(at: references)
   }
 
   // Totals differ between Xcode versions (parameterized tests count per argument on some), so tests check lines that
