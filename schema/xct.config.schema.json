@@ -349,6 +349,34 @@
                   "maximum": 100
                 }
               }
+            },
+            "appearance": {
+              "description": "Light or dark, as `xcrun simctl ui <udid> appearance` sets it. iOS only.",
+              "enum": [
+                "light",
+                "dark"
+              ]
+            },
+            "increaseContrast": {
+              "description": "Increase Contrast, as `xcrun simctl ui <udid> increase_contrast` sets it. iOS only.",
+              "type": "boolean"
+            },
+            "contentSize": {
+              "description": "The Dynamic Type size, as `xcrun simctl ui <udid> content_size` sets it. iOS only.",
+              "enum": [
+                "extra-small",
+                "small",
+                "medium",
+                "large",
+                "extra-large",
+                "extra-extra-large",
+                "extra-extra-extra-large",
+                "accessibility-medium",
+                "accessibility-large",
+                "accessibility-extra-large",
+                "accessibility-extra-extra-large",
+                "accessibility-extra-extra-extra-large"
+              ]
             }
           }
         }
@@ -377,6 +405,27 @@
                 "not": {
                   "required": [
                     "statusBar"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "appearance"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "increaseContrast"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "contentSize"
                   ]
                 }
               }

@@ -9,12 +9,35 @@ public struct SimulatorSettings: Equatable, Sendable {
   public var passwordAutoFill: Bool?
   /// Fixed status bar values, so screenshots do not change with the clock, the network or the battery.
   public var statusBar: StatusBar?
+  /// `xcrun simctl ui <udid> appearance`: light or dark.
+  public var appearance: String?
+  /// `xcrun simctl ui <udid> increase_contrast`.
+  public var increaseContrast: Bool?
+  /// `xcrun simctl ui <udid> content_size`: the Dynamic Type size.
+  public var contentSize: String?
 
-  public init(hardwareKeyboard: Bool? = nil, passwordAutoFill: Bool? = nil, statusBar: StatusBar? = nil) {
+  public init(
+    hardwareKeyboard: Bool? = nil, passwordAutoFill: Bool? = nil, statusBar: StatusBar? = nil, appearance: String? = nil,
+    increaseContrast: Bool? = nil, contentSize: String? = nil
+  ) {
     self.hardwareKeyboard = hardwareKeyboard
     self.passwordAutoFill = passwordAutoFill
     self.statusBar = statusBar
+    self.appearance = appearance
+    self.increaseContrast = increaseContrast
+    self.contentSize = contentSize
   }
+
+  static let choices: [String: [String]] = [
+    "appearance": ["light", "dark"],
+    "contentSize": [
+      "extra-small", "small", "medium", "large", "extra-large", "extra-extra-large", "extra-extra-extra-large",
+      "accessibility-medium", "accessibility-large", "accessibility-extra-large", "accessibility-extra-extra-large",
+      "accessibility-extra-extra-extra-large",
+    ],
+  ]
+  /// Settings simctl supports on iOS only: tvOS answers "unsupported" to the ui options (checked with Xcode 27.2).
+  static let iOSOnly: Set<String> = ["passwordAutoFill", "statusBar", "appearance", "increaseContrast", "contentSize"]
 
   /// The overrides of `xcrun simctl status_bar <udid> override`, under the same names.
   public struct StatusBar: Equatable, Sendable {
@@ -72,7 +95,9 @@ public struct SimulatorSettings: Equatable, Sendable {
     static let keys: Set<String> = Set(choices.keys).union(ranges.keys).union(["time", "operatorName"])
   }
 
-  static let keys: Set<String> = ["hardwareKeyboard", "passwordAutoFill", "statusBar"]
+  static let keys: Set<String> = [
+    "hardwareKeyboard", "passwordAutoFill", "statusBar", "appearance", "increaseContrast", "contentSize",
+  ]
 
   /// The settings of a simulator entry, or nil after reporting every problem.
   static func parse(_ value: Any, platform: Platform, path: String, problem: (String, String) -> Void) -> SimulatorSettings? {
@@ -96,12 +121,23 @@ public struct SimulatorSettings: Equatable, Sendable {
       }
       return flag
     }
-    var settings = SimulatorSettings(hardwareKeyboard: flag("hardwareKeyboard"), passwordAutoFill: flag("passwordAutoFill"))
-    if settings.passwordAutoFill != nil, platform != .iOS { fail("passwordAutoFill", "exists only on iOS") }
+    func choice(_ key: String) -> String? {
+      guard let value = object[key] else { return nil }
+      guard let text = value as? String, let choices = choices[key], choices.contains(text) else {
+        fail(key, "must be one of \(choices[key]!.joined(separator: ", "))")
+        return nil
+      }
+      return text
+    }
+    var settings = SimulatorSettings(
+      hardwareKeyboard: flag("hardwareKeyboard"), passwordAutoFill: flag("passwordAutoFill"),
+      appearance: choice("appearance"), increaseContrast: flag("increaseContrast"), contentSize: choice("contentSize"))
+    if platform != .iOS {
+      for key in object.keys.sorted() where iOSOnly.contains(key) { fail(key, "exists only on iOS") }
+    }
 
     if let value = object["statusBar"] {
       let barPath = "statusBar"
-      if platform != .iOS { fail(barPath, "exists only on iOS") }
       if let bar = value as? [String: Any], !bar.isEmpty {
         for key in bar.keys.sorted() where !StatusBar.keys.contains(key) {
           fail("\(barPath).\(key)", "is not a status bar override: use \(StatusBar.keys.sorted().joined(separator: ", "))")
@@ -151,7 +187,7 @@ public struct SimulatorSettings: Equatable, Sendable {
     "Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist",
   ]
 
-  /// Applies the settings. A status bar boots the simulator; it stays up for the run.
+  /// Applies the settings. A status bar and the ui settings boot the simulator; it stays up for the run.
   func apply(to udid: String, booted: Bool) throws {
     if let hardwareKeyboard {
       _ = try Shell.run(
@@ -175,10 +211,15 @@ public struct SimulatorSettings: Equatable, Sendable {
           ["-replace", "restrictedBool.allowPasswordAutoFill.value", "-bool", passwordAutoFill ? "YES" : "NO", file.path])
       }
     }
-    if let statusBar {
-      // Overrides live in a running simulator only.
+    let ui = [
+      appearance.map { ["appearance", $0] }, increaseContrast.map { ["increase_contrast", $0 ? "enabled" : "disabled"] },
+      contentSize.map { ["content_size", $0] },
+    ].compactMap { $0 }
+    if statusBar != nil || !ui.isEmpty {
+      // simctl changes these in a running simulator only.
       _ = try Shell.capture(["simctl", "bootstatus", udid, "-b"])
-      _ = try Shell.capture(["simctl", "status_bar", udid, "override"] + statusBar.arguments)
     }
+    if let statusBar { _ = try Shell.capture(["simctl", "status_bar", udid, "override"] + statusBar.arguments) }
+    for option in ui { _ = try Shell.capture(["simctl", "ui", udid] + option) }
   }
 }

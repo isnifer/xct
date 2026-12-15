@@ -78,6 +78,8 @@ A run tests on three kinds of devices, each declared under a name of your choice
   - `statusBar` (iOS) fixes the status bar, as `xcrun simctl status_bar <udid> override` does, under the same names:
     `time`, `dataNetwork`, `wifiMode`, `wifiBars`, `cellularMode`, `cellularBars`, `operatorName`, `batteryState`,
     `batteryLevel`. Screenshots then do not change with the clock, the network or the battery.
+  - `appearance` (`light`, `dark`), `increaseContrast` and `contentSize` (the Dynamic Type size, e.g. `large`,
+    `accessibility-large`) (iOS), as `xcrun simctl ui` sets them.
 - A physical device, under `physicalDevices`: `platform` and `udid`, as `xcrun devicectl list devices` shows it. Bare
   `xct` never tests on one, since someone may be using it: name it with `--device`, or add `--physical`.
 

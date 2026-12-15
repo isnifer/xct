@@ -116,16 +116,21 @@ private func problems(_ json: String) -> [String] {
         """
         {
           "simulators": {
-            "tv": { "platform": "tvOS", "model": "Apple TV", "settings": { "passwordAutoFill": false } },
+            "tv": { "platform": "tvOS", "model": "Apple TV", "settings": { "passwordAutoFill": false, "appearance": "dark" } },
+            "dark": { "platform": "iOS", "model": "iPhone", "settings": { "appearance": "dim", "contentSize": "huge", "increaseContrast": "yes" } },
             "phone": { "platform": "iOS", "model": "iPhone", "settings": { "hardwareKeyboard": 0, "keyboard": false } },
             "pad": { "platform": "iOS", "model": "iPad", "settings": [] }
           },
           "runs": [{ "name": "ui", "devices": ["tv"] }]
         }
         """) == [
+          "simulators.dark.settings.appearance must be one of light, dark",
+          "simulators.dark.settings.increaseContrast must be true or false",
+          "simulators.dark.settings.contentSize must be one of extra-small, small, medium, large, extra-large, extra-extra-large, extra-extra-extra-large, accessibility-medium, accessibility-large, accessibility-extra-large, accessibility-extra-extra-large, accessibility-extra-extra-extra-large",
           "simulators.pad.settings must be an object",
-          "simulators.phone.settings.keyboard is not a simulator setting: use hardwareKeyboard, passwordAutoFill, statusBar",
+          "simulators.phone.settings.keyboard is not a simulator setting: use appearance, contentSize, hardwareKeyboard, increaseContrast, passwordAutoFill, statusBar",
           "simulators.phone.settings.hardwareKeyboard must be true or false",
+          "simulators.tv.settings.appearance exists only on iOS",
           "simulators.tv.settings.passwordAutoFill exists only on iOS",
         ])
   }
@@ -286,9 +291,22 @@ private func problems(_ json: String) -> [String] {
     #expect(keys(definitions["physicalDevice"]) == XctConfig.physicalDeviceKeys)
   }
 
+  @Test func iOSOnlySettingsAreTheSame() {
+    let then = (definitions["simulator"] as? [String: Any])?["then"] as? [String: Any]
+    let settings = (then?["properties"] as? [String: Any])?["settings"] as? [String: Any]
+    let refused = (settings?["allOf"] as? [[String: Any]])?.compactMap {
+      (($0["not"] as? [String: Any])?["required"] as? [String])?.first
+    }
+    #expect(Set(refused ?? []) == SimulatorSettings.iOSOnly)
+  }
+
   @Test func simulatorSettingsAreTheSame() {
     let settings = (definitions["simulator"] as? [String: Any]).flatMap { ($0["properties"] as? [String: Any])?["settings"] }
     #expect(keys(settings) == SimulatorSettings.keys)
+    for (key, choices) in SimulatorSettings.choices {
+      let property = ((settings as? [String: Any])?["properties"] as? [String: Any])?[key] as? [String: Any]
+      #expect(property?["enum"] as? [String] == choices, "\(key)")
+    }
     let statusBar = (settings as? [String: Any]).flatMap { ($0["properties"] as? [String: Any])?["statusBar"] }
     #expect(keys(statusBar) == SimulatorSettings.StatusBar.keys)
     for (key, choices) in SimulatorSettings.StatusBar.choices {

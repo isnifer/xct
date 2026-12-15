@@ -47,7 +47,7 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
      then never shares one.
    - For UI tests that type text, set `"settings": { "hardwareKeyboard": false }` on the simulator, and on iOS also
      `"passwordAutoFill": false` when the app signs in. For screenshot tests on iOS fix the status bar:
-     `"statusBar": { "time": "9:41", "dataNetwork": "wifi", "wifiMode": "active", "wifiBars": 3, "batteryState": "charged", "batteryLevel": 100 }`.
+     `"appearance": "light"`, `"contentSize": "large"` and `"statusBar": { "time": "9:41", "dataNetwork": "wifi", "wifiMode": "active", "wifiBars": 3, "batteryState": "charged", "batteryLevel": 100 }`.
    - A run has `name`, `devices`, at most one of `project`, `workspace` or `package` (paths relative to the file),
      an optional `scheme`, optional `xcodebuildArgs` and optional `testEnvironment` (variables the tests see). Put
      every setting the tests need in the file, never in exported environment variables: a mode such as recording
