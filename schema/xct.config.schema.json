@@ -515,6 +515,11 @@
           "description": "Milliseconds after which a passing test shows as slow, in yellow under its suite. Default 300, as in vitest; UI tests want more.",
           "type": "integer",
           "minimum": 1
+        },
+        "retry": {
+          "description": "Attempts after a failure, as vitest's retry. A test that passes on one is reported flaky, not failed. `--retry` overrides it.",
+          "type": "integer",
+          "minimum": 0
         }
       },
       "allOf": [

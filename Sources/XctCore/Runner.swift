@@ -9,12 +9,28 @@ public struct RunOptions: Sendable {
   public var passWithNoTests: Bool
   /// Rewrite snapshots that do not match their reference.
   public var updateSnapshots: Bool
+  /// Attempts after a failure, over the run's own `retry`.
+  public var retry: Int?
+  /// Run each test up to this many times, stopping at its first failure: a hunt for flaky tests.
+  public var repeatCount: Int?
 
-  public init(filters: [String] = [], bail: Bool = false, passWithNoTests: Bool = false, updateSnapshots: Bool = false) {
+  public init(
+    filters: [String] = [], bail: Bool = false, passWithNoTests: Bool = false, updateSnapshots: Bool = false,
+    retry: Int? = nil, repeatCount: Int? = nil
+  ) {
     self.filters = filters
     self.bail = bail
     self.passWithNoTests = passWithNoTests
     self.updateSnapshots = updateSnapshots
+    self.retry = retry
+    self.repeatCount = repeatCount
+  }
+
+  /// xcodebuild's arguments for retries and repeats; xcodebuild refuses both at once.
+  func iterationArguments(retry runRetry: Int) -> [String] {
+    if let repeatCount { return ["-run-tests-until-failure", "-test-iterations", String(repeatCount)] }
+    let retry = self.retry ?? runRetry
+    return retry > 0 ? ["-retry-tests-on-failure", "-test-iterations", String(retry + 1)] : []
   }
 }
 
@@ -64,15 +80,20 @@ public final class Runner {
     let started = Date()
     let status = try Xcodebuild.run(
       .init(
-        arguments: ["test-without-building"] + setup.arguments + onlyTesting + ["-resultBundlePath", bundle.path],
+        arguments: ["test-without-building"] + setup.arguments + onlyTesting
+          + options.iterationArguments(retry: run.retry) + ["-resultBundlePath", bundle.path],
         directory: setup.directory, log: log, testEnvironment: testEnvironment),
       stream: setup.artifacts.appending(path: "test-stream.json"), warn: reporter.warn
     ) { event in
       switch event {
       case .testFinished(let test):
+        // Each attempt of a retried test finishes; bail only when the last allowed attempt failed.
+        let attempts = live.count { $0.id == test.id } + 1
+        live.removeAll { $0.id == test.id }
         live.append(test)
         reporter.testFinished(test)
-        return options.bail && test.status == .failed
+        let lastAttempt = options.repeatCount != nil || attempts > (options.retry ?? run.retry)
+        return options.bail && test.status == .failed && lastAttempt
       case .suiteFinished(let target, let suite):
         reporter.suiteFinished(target: target, suite: suite)
         return false

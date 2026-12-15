@@ -125,6 +125,18 @@ struct Run: ParsableCommand {
     name: [.short, .long],
     help: "Rewrite the snapshots that do not match their reference (swift-snapshot-testing).")
   var update = false
+  @Option(help: "Run a failed test again up to this many times; one that passes is flaky. Overrides the run's retry.")
+  var retry: Int?
+  @Option(
+    name: .customLong("repeat"),
+    help: "Run each test up to this many times, stopping at its first failure, to find flaky tests.")
+  var repeatCount: Int?
+
+  func validate() throws {
+    if retry != nil, repeatCount != nil { throw ValidationError("--retry and --repeat cannot go together") }
+    if let retry, retry < 0 { throw ValidationError("--retry takes 0 or more") }
+    if let repeatCount, repeatCount < 2 { throw ValidationError("--repeat takes 2 or more") }
+  }
 
   func run() throws {
     Interruption.install()
@@ -136,7 +148,8 @@ struct Run: ParsableCommand {
     let reports = try runAll(
       steps, runner: runner, reporter: reporter,
       options: RunOptions(
-        filters: Selection.split(filters), bail: bail, passWithNoTests: passWithNoTests, updateSnapshots: update))
+        filters: Selection.split(filters), bail: bail, passWithNoTests: passWithNoTests, updateSnapshots: update,
+        retry: retry, repeatCount: repeatCount))
     reporter.finished(reports)
     throw ExitCode(reports.map { $0.outcome.exitCode }.max() ?? 0)
   }

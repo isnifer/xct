@@ -63,7 +63,7 @@ public struct XctConfig: Sendable {
   static let rootKeys: Set<String> = ["$schema", "macs", "simulators", "physicalDevices", "runs"]
   static let simulatorKeys: Set<String> = ["platform", "model", "os", "simulator", "settings"]
   static let physicalDeviceKeys: Set<String> = ["platform", "udid"]
-  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment", "slowTestThreshold"]
+  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment", "slowTestThreshold", "retry"]
 
   public struct Problems: Error { public let problems: [ConfigProblem] }
 
@@ -295,10 +295,19 @@ public struct XctConfig: Sendable {
       }
     }
 
+    var retry = 0
+    if let value = entry["retry"] {
+      if CFGetTypeID(value as CFTypeRef) == CFNumberGetTypeID(), let count = value as? Int, count >= 0 {
+        retry = count
+      } else {
+        fail("retry", "must be a whole number of attempts, 0 or more")
+      }
+    }
+
     guard valid, let name else { return nil }
     return TestRun(
       name: name, container: container, scheme: string("scheme"), devices: runDevices, xcodebuildArgs: arguments,
-      testEnvironment: environment, slowTestThreshold: slowTestThreshold)
+      testEnvironment: environment, slowTestThreshold: slowTestThreshold, retry: retry)
   }
 }
 
@@ -345,4 +354,6 @@ public struct TestRun: Equatable, Sendable {
   public var slowTestThreshold = defaultSlowTestThreshold
   /// vitest's default.
   public static let defaultSlowTestThreshold = 300
+  /// Attempts after a failure; a test that passes on one is flaky, not failed.
+  public var retry = 0
 }

@@ -89,6 +89,8 @@ public final class TextReporter: Reporter {
     }
     let key = test.target + "/" + test.suite
     if pending[key] == nil { order.append(key) }
+    // A retried or repeated test finishes once per attempt: the last attempt stands.
+    pending[key, default: []].removeAll { $0.id == test.id }
     pending[key, default: []].append(test)
   }
 
@@ -123,9 +125,19 @@ public final class TextReporter: Reporter {
         write(" \(style.green(entry.change == .written ? "+" : "~")) \(entry.test)" + (file.map { style.dim(" ❯ \($0)") } ?? ""))
       }
     }
+    let flaky = report.tests.filter { $0.failedAttempts > 0 }
+    if !flaky.isEmpty {
+      write("")
+      for test in flaky {
+        let attempts = "\(test.failedAttempts) failed attempt\(test.failedAttempts == 1 ? "" : "s")"
+        write(" \(style.yellow("↻")) \(test.id) \(style.dim("passed after \(attempts)"))")
+        test.issues.first.map { write(style.dim("   \($0.message.prefix { $0 != "\n" })")) }
+      }
+    }
     var counts: [String] = []
     if !failed.isEmpty { counts.append(style.red("\(failed.count) failed")) }
     counts.append(style.green("\(report.count(.passed)) passed"))
+    if !flaky.isEmpty { counts.append(style.yellow("\(flaky.count) flaky")) }
     if report.count(.skipped) > 0 { counts.append(style.yellow("\(report.count(.skipped)) skipped")) }
     write("")
     switch report.outcome {

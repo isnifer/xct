@@ -163,3 +163,32 @@ private func resource(_ name: String) throws -> Data {
     #expect(Hints.annotate(Issue(message: "x", hint: "kept")).hint == "kept")
   }
 }
+
+@Suite struct RetryTests {
+  /// The shape `xcresulttool get test-results tests` gives a test retried with -retry-tests-on-failure (Xcode 27.2).
+  let retried = Data(
+    """
+    {"testNodes": [{"nodeType": "Test Plan", "name": "Sample", "result": "Passed", "children": [
+      {"nodeType": "Unit test bundle", "name": "SampleTests", "result": "Passed", "children": [
+        {"nodeType": "Test Suite", "name": "FlakyTests", "result": "Passed", "children": [
+          {"nodeType": "Test Case", "name": "testPassesOnRetry()", "nodeIdentifier": "FlakyTests/testPassesOnRetry()",
+           "result": "Passed", "durationInSeconds": 0.26, "children": [
+            {"nodeType": "Repetition", "name": "First Run", "result": "Failed", "children": [
+              {"nodeType": "Failure Message", "name": "fails the first time", "result": "Failed"}]},
+            {"nodeType": "Repetition", "name": "Retry 1", "result": "Passed"}]}]}]}]}]}
+    """.utf8)
+
+  @Test func aTestThatPassesOnARetryIsFlaky() throws {
+    let tests = try ResultBundle.parseTests(retried)
+    #expect(tests.map(\.status) == [.passed])
+    #expect(tests.map(\.failedAttempts) == [1])
+    #expect(tests.first?.issues.map(\.message) == ["fails the first time"])
+  }
+
+  @Test func retryAndRepeatBecomeIterations() {
+    #expect(RunOptions().iterationArguments(retry: 0) == [])
+    #expect(RunOptions().iterationArguments(retry: 2) == ["-retry-tests-on-failure", "-test-iterations", "3"])
+    #expect(RunOptions(retry: 1).iterationArguments(retry: 2) == ["-retry-tests-on-failure", "-test-iterations", "2"])
+    #expect(RunOptions(repeatCount: 5).iterationArguments(retry: 2) == ["-run-tests-until-failure", "-test-iterations", "5"])
+  }
+}

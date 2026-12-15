@@ -31,6 +31,8 @@ public struct TestResult: Codable, Equatable, Sendable {
   public var status: TestStatus
   public let duration: Double
   public var issues: [Issue]
+  /// Attempts that failed before the test passed on a retry: above 0, the test is flaky.
+  public var failedAttempts = 0
 }
 
 public enum RunOutcome: String, Codable, Sendable {

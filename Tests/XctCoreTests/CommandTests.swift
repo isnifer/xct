@@ -150,6 +150,20 @@ struct CommandTests {
     #expect(try xct(["--run", "sample", "--reporter", "json", "--reporter", "junit"], in: "Sample").status == 64)
   }
 
+  @Test func aRetriedTestThatPassesIsFlakyNotFailed() throws {
+    let retried = try xct(["--run", "flaky", "PassesOnRetry", "--retry", "1"], in: "Sample")
+    #expect(retried.status == 0)
+    #expect(retried.output.contains(" ↻ SampleTests/FlakyTests/testPassesOnRetry() passed after 1 failed attempt"))
+    #expect(retried.output.contains(" Tests     1 passed | 1 flaky (1)"))
+    #expect(try xct(["--run", "flaky", "PassesOnRetry"], in: "Sample").status == 1)
+  }
+
+  @Test func repeatFindsAFlakyTest() throws {
+    #expect(try xct(["--run", "flaky", "PassesOnRetry", "--repeat", "3"], in: "Sample").status == 1)
+    #expect(try xct(["--run", "sample", "Addition", "--repeat", "3"], in: "Sample").status == 0)
+    #expect(try xct(["--run", "sample", "--repeat", "3", "--retry", "1"], in: "Sample").status == 64)
+  }
+
   @Test func listPrintsIdentifiersOnly() throws {
     let result = try xct(["list", "--run", "sample", "Nested"], in: "Sample")
     #expect(result.status == 0)

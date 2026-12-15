@@ -27,6 +27,15 @@
       "testEnvironment": {
         "SAMPLE_SLOW": "8"
       }
+    },
+    {
+      "name": "flaky",
+      "devices": [
+        "mac"
+      ],
+      "testEnvironment": {
+        "SAMPLE_FLAKY": "1"
+      }
     }
   ]
 }

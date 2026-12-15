@@ -89,6 +89,8 @@ A run builds one scheme and tests it on each of its `devices` in turn:
   configuration's directory.
 - `scheme`: optional when there is only one, or for the `<Package>-Package` scheme of a package.
 - `xcodebuildArgs`: more xcodebuild arguments, such as build settings.
+- `retry`: attempts after a failure, as vitest's `retry`; a test that passes on one is reported flaky. `--retry`
+  overrides it.
 - `slowTestThreshold`: milliseconds after which a passing test shows as slow, in yellow under its suite; default 300,
   as in vitest. UI tests want more.
 - `testEnvironment`: environment variables the tests see, e.g. `{ "SNAPSHOT_TESTING_RECORD": "all" }`. A run that
@@ -105,6 +107,8 @@ xct --run tv --physical           # also on the physical devices of the chosen r
 xct Login Checkout/testPays       # only tests whose Target/Suite/test() contains one of these
 xct --bail                        # stop at the first failed test
 xct -u                            # rewrite the snapshots that do not match
+xct --retry 2                     # run a failed test again up to twice; one that passes is flaky, not failed
+xct --repeat 20 Login             # run each test up to 20 times, stopping at its first failure
 xct --reporter verbose            # a line per test instead of per suite
 xct --reporter json               # one JSON document on standard output, nothing else
 xct --reporter default --reporter junit --output-file junit=report.xml   # JUnit XML for CI, human report too

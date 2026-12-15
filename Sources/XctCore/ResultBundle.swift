@@ -52,11 +52,15 @@ public enum ResultBundle {
           case "Skipped": .skipped
           default: .failed
           }
+        // Retries and repeats run a test again under "Repetition" nodes; a passed test with a failed one is flaky.
+        let failedAttempts =
+          status == .passed
+          ? (node.children ?? []).count { $0.nodeType == "Repetition" && $0.result == "Failed" } : 0
         results.append(
           TestResult(
             id: "\(target)/\(identifier)", target: target, suite: path.joined(separator: "/"), name: name,
             status: status, duration: node.durationInSeconds ?? 0,
-            issues: status == .failed ? failures(in: node) : []))
+            issues: status == .failed || failedAttempts > 0 ? failures(in: node) : [], failedAttempts: failedAttempts))
       default:
         try node.children?.forEach { try walk($0, target: target) }
       }
