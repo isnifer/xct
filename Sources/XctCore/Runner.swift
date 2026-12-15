@@ -75,17 +75,21 @@ public final class Runner {
     }
     report.testDuration = Date().timeIntervalSince(started)
 
-    if let tests = try? ResultBundle.tests(at: bundle) {
-      report.tests = tests
-    } else {
-      // An interrupted or crashed session can leave no readable bundle: the live stream is all there is.
+    do {
+      report.tests = try ResultBundle.tests(at: bundle)
+    } catch {
+      // A stopped or crashed session can leave no readable bundle: the live stream is all there is, and the report
+      // says so.
       report.tests = live
       report.resultBundlePath = nil
+      if !Interruption.isRequested, !(options.bail && live.contains { $0.status == .failed }) {
+        report.errors.append(Issue(message: "cannot read the result bundle, the report lists only what ran: \(error)"))
+      }
     }
     let failed = report.count(.failed) > 0
     if status != 0, !failed {
       let errors = Xcodebuild.errors(inLog: log)
-      report.errors = errors.isEmpty ? [Issue(message: "xcodebuild exited with \(status)")] : errors
+      report.errors += errors.isEmpty ? [Issue(message: "xcodebuild exited with \(status)")] : errors
     }
     report.outcome =
       if Interruption.isRequested { .interrupted }

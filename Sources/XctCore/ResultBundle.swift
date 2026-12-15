@@ -1,9 +1,10 @@
 import Foundation
 
 /// Reads a result bundle through `xcresulttool get test-results` and `get build-results`, the interface Apple documents
-/// and versions (`--schema`). The test schema version is pinned, so a newer Xcode keeps answering in the shape xct reads.
+/// and versions (`--schema`). The test schema version is pinned, so every Xcode answers in the shape xct reads: 0.3.0 is
+/// the oldest with the source location of a failure, and Xcode 26 knows nothing newer than 0.4.0.
 public enum ResultBundle {
-  static let testSchemaVersion = "0.5.0"
+  static let testSchemaVersion = "0.3.0"
 
   public static func tests(at bundle: URL) throws -> [TestResult] {
     let data = try Shell.capture([

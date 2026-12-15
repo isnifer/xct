@@ -37,7 +37,7 @@ public enum Doctor {
     return checks
   }
 
-  static let minimumXcode = 16
+  static let minimumXcode = 26
 
   private static func checkXcode() -> DoctorCheck {
     do {

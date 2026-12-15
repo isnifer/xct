@@ -25,7 +25,7 @@ XCTAssertEqual failed: ("4") is not equal to ("5") - two and two
 
 ## Install
 
-Needs Xcode 16 or newer.
+Needs Xcode 26 or newer; checked with Xcode 26.6 (CI) and 27.2.
 
 ```sh
 git clone https://github.com/isnifer/xct && cd xct
@@ -109,13 +109,13 @@ With several runs or devices the worst status wins.
 2. With filters: `xcodebuild test-without-building -enumerate-tests`, then an `-only-testing` for each matching test.
 3. `xcodebuild test-without-building` with a result bundle and a result stream. The live lines come from the result
    stream; the final report and the exit status come from `xcresulttool get test-results tests`, whose JSON schema
-   Apple documents and versions (xct pins schema 0.5.0). The result stream format is not documented: if a newer Xcode
+   Apple documents and versions (xct pins schema 0.3.0). The result stream format is not documented: if a newer Xcode
    changes it, xct warns once and drops the live lines, the final report stays right.
 
 The whole xcodebuild log and the result bundles of the last run of each run and device live in
 `~/Library/Caches/xct/<project>/<run>-<device>/`; open the `.xcresult` in Xcode for screenshots and attachments.
 
-Checked with Xcode 27.2: macOS, and iOS 27, tvOS 27.2 and watchOS 27.0 simulators. CI runs the tests on the newest
+Checked by hand with Xcode 27.2: macOS, and iOS 27, tvOS 27.2 and watchOS 27.0 simulators. CI runs the tests on the newest
 Xcode of GitHub's macOS runners.
 
 ## Known limits
