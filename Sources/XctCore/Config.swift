@@ -63,7 +63,7 @@ public struct XctConfig: Sendable {
   static let rootKeys: Set<String> = ["$schema", "macs", "simulators", "physicalDevices", "runs"]
   static let simulatorKeys: Set<String> = ["platform", "model", "os", "simulator", "settings"]
   static let physicalDeviceKeys: Set<String> = ["platform", "udid"]
-  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment", "slowTestThreshold", "retry"]
+  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment", "slowTestThreshold", "retry", "coverage"]
 
   public struct Problems: Error { public let problems: [ConfigProblem] }
 
@@ -304,10 +304,42 @@ public struct XctConfig: Sendable {
       }
     }
 
+    var coverage = TestRun.Coverage()
+    if let value = entry["coverage"] {
+      if let object = value as? [String: Any] {
+        for key in object.keys.sorted() where !["enabled", "lines", "targets"].contains(key) {
+          fail("coverage.\(key)", "is not a coverage option: use enabled, lines, targets")
+        }
+        if let enabled = object["enabled"] {
+          if CFGetTypeID(enabled as CFTypeRef) == CFBooleanGetTypeID(), let flag = enabled as? Bool {
+            coverage.enabled = flag
+          } else {
+            fail("coverage.enabled", "must be true or false")
+          }
+        }
+        if let lines = object["lines"] {
+          if CFGetTypeID(lines as CFTypeRef) == CFNumberGetTypeID(), let percent = lines as? Double, (0...100).contains(percent) {
+            coverage.lines = percent
+          } else {
+            fail("coverage.lines", "must be a percent from 0 to 100")
+          }
+        }
+        if let targets = object["targets"] {
+          if let names = targets as? [String], !names.isEmpty {
+            coverage.targets = names
+          } else {
+            fail("coverage.targets", "must be a non-empty array of target names")
+          }
+        }
+      } else {
+        fail("coverage", "must be an object: { \"enabled\": true, \"lines\": 80 }")
+      }
+    }
+
     guard valid, let name else { return nil }
     return TestRun(
       name: name, container: container, scheme: string("scheme"), devices: runDevices, xcodebuildArgs: arguments,
-      testEnvironment: environment, slowTestThreshold: slowTestThreshold, retry: retry)
+      testEnvironment: environment, slowTestThreshold: slowTestThreshold, retry: retry, coverage: coverage)
   }
 }
 
@@ -356,4 +388,14 @@ public struct TestRun: Equatable, Sendable {
   public static let defaultSlowTestThreshold = 300
   /// Attempts after a failure; a test that passes on one is flaky, not failed.
   public var retry = 0
+  public var coverage = Coverage()
+
+  public struct Coverage: Equatable, Sendable {
+    /// Measure on every run, not only with `--coverage`.
+    public var enabled = false
+    /// The minimum percent of covered lines; below it the run fails.
+    public var lines: Double?
+    /// The targets measured; default every target that is not a test target.
+    public var targets: [String]?
+  }
 }

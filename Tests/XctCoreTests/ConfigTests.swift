@@ -83,7 +83,8 @@ private func problems(_ json: String) -> [String] {
             { "name": "ws", "devices": ["mac"], "xcodebuildArgs": "A=1" },
             { "name": "env", "devices": ["mac"], "testEnvironment": { "1A": "x" } },
             { "name": "env2", "devices": ["mac"], "testEnvironment": { "A": 1 } },
-            { "name": "slow", "devices": ["mac"], "slowTestThreshold": 0, "retry": -1 }
+            { "name": "slow", "devices": ["mac"], "slowTestThreshold": 0, "retry": -1 },
+            { "name": "cov", "devices": ["mac"], "coverage": { "enabled": 1, "lines": 120, "targets": [], "branches": 5 } }
           ],
           "extra": 1
         }
@@ -110,6 +111,10 @@ private func problems(_ json: String) -> [String] {
           "runs[4].testEnvironment must be an object of strings",
           "runs[5].slowTestThreshold must be a whole number of milliseconds above 0",
           "runs[5].retry must be a whole number of attempts, 0 or more",
+          "runs[6].coverage.branches is not a coverage option: use enabled, lines, targets",
+          "runs[6].coverage.enabled must be true or false",
+          "runs[6].coverage.lines must be a percent from 0 to 100",
+          "runs[6].coverage.targets must be a non-empty array of target names",
         ])
   }
 

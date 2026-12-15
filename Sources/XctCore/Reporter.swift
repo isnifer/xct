@@ -134,6 +134,18 @@ public final class TextReporter: Reporter {
         test.issues.first.map { write(style.dim("   \($0.message.prefix { $0 != "\n" })")) }
       }
     }
+    if let coverage = report.coverage {
+      write("")
+      write(" \(style.dim("% Lines"))")
+      for target in coverage.targets {
+        let percent = target.executableLines == 0 ? 100 : Double(target.coveredLines) * 100 / Double(target.executableLines)
+        write(" \(String(format: "%6.2f%%", percent))  \(target.name) \(style.dim("(\(target.coveredLines)/\(target.executableLines))"))")
+      }
+      let total = String(format: "%6.2f%%", coverage.percent)
+      write(
+        " \(coverage.meetsThreshold ? style.green(total) : style.red(total))  all \(style.dim("(\(coverage.coveredLines)/\(coverage.executableLines))"))"
+          + (coverage.threshold.map { style.dim(", needs \(String(format: "%g", $0))%") } ?? ""))
+    }
     var counts: [String] = []
     if !failed.isEmpty { counts.append(style.red("\(failed.count) failed")) }
     counts.append(style.green("\(report.count(.passed)) passed"))

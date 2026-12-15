@@ -164,6 +164,15 @@ struct CommandTests {
     #expect(try xct(["--run", "sample", "--repeat", "3", "--retry", "1"], in: "Sample").status == 64)
   }
 
+  @Test func coverageBelowItsThresholdFailsTheRun() throws {
+    let covered = try xct(["--run", "covered"], in: "Sample")
+    #expect(covered.status == 0)
+    #expect(covered.output.contains(" 100.00%  all (1/1), needs 100%"))
+    let under = try xct(["--run", "undercovered"], in: "Sample")
+    #expect(under.status == 1)
+    #expect(under.output.contains("is below the 90% of coverage.lines"))
+  }
+
   @Test func listPrintsIdentifiersOnly() throws {
     let result = try xct(["list", "--run", "sample", "Nested"], in: "Sample")
     #expect(result.status == 0)

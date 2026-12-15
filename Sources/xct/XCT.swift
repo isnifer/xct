@@ -131,6 +131,7 @@ struct Run: ParsableCommand {
     name: .customLong("repeat"),
     help: "Run each test up to this many times, stopping at its first failure, to find flaky tests.")
   var repeatCount: Int?
+  @Flag(help: "Measure line coverage and check the run's coverage.lines.") var coverage = false
 
   func validate() throws {
     if retry != nil, repeatCount != nil { throw ValidationError("--retry and --repeat cannot go together") }
@@ -149,7 +150,7 @@ struct Run: ParsableCommand {
       steps, runner: runner, reporter: reporter,
       options: RunOptions(
         filters: Selection.split(filters), bail: bail, passWithNoTests: passWithNoTests, updateSnapshots: update,
-        retry: retry, repeatCount: repeatCount))
+        retry: retry, repeatCount: repeatCount, coverage: coverage))
     reporter.finished(reports)
     throw ExitCode(reports.map { $0.outcome.exitCode }.max() ?? 0)
   }

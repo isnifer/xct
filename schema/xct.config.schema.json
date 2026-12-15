@@ -520,6 +520,33 @@
           "description": "Attempts after a failure, as vitest's retry. A test that passes on one is reported flaky, not failed. `--retry` overrides it.",
           "type": "integer",
           "minimum": 0
+        },
+        "coverage": {
+          "description": "Line coverage, as vitest's coverage: measured with `--coverage` or `enabled`; below `lines` percent the run fails.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "description": "Measure on every run, not only with `--coverage`.",
+              "type": "boolean"
+            },
+            "lines": {
+              "description": "The minimum percent of covered lines of the measured targets.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "targets": {
+              "description": "The targets measured; default every target that is not a test target.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          }
         }
       },
       "allOf": [

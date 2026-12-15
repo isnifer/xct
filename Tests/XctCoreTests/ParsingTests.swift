@@ -192,3 +192,27 @@ private func resource(_ name: String) throws -> Data {
     #expect(RunOptions(repeatCount: 5).iterationArguments(retry: 2) == ["-run-tests-until-failure", "-test-iterations", "5"])
   }
 }
+
+@Suite struct CoverageTests {
+  /// The fields of `xcrun xccov view --report --json` xct reads (Xcode 27.2).
+  let report = Data(
+    """
+    {"coveredLines": 20, "executableLines": 31, "lineCoverage": 0.645, "targets": [
+      {"name": "Sample", "coveredLines": 1, "executableLines": 1, "lineCoverage": 1, "files": []},
+      {"name": "SampleTests.xctest", "coveredLines": 19, "executableLines": 30, "lineCoverage": 0.633, "files": []},
+      {"name": "Kit", "coveredLines": 1, "executableLines": 4, "lineCoverage": 0.25, "files": []}]}
+    """.utf8)
+
+  @Test func testTargetsAreLeftOut() throws {
+    let coverage = try CoverageReport.parse(report, testTargets: ["SampleTests"], only: nil, threshold: 50)
+    #expect(coverage.targets.map(\.name) == ["Kit", "Sample"])
+    #expect(coverage.percent == 40)
+    #expect(!coverage.meetsThreshold)
+  }
+
+  @Test func namedTargetsAreTheOnlyOnes() throws {
+    let coverage = try CoverageReport.parse(report, testTargets: ["SampleTests"], only: ["Sample"], threshold: 100)
+    #expect(coverage.targets.map(\.name) == ["Sample"])
+    #expect(coverage.meetsThreshold)
+  }
+}

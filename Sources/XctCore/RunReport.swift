@@ -62,6 +62,7 @@ public struct RunReport: Codable, Sendable {
   public var logPath: String
   public var resultBundlePath: String?
   public var snapshots = SnapshotSummary([])
+  public var coverage: CoverageReport?
 
   public func count(_ status: TestStatus) -> Int { tests.count { $0.status == status } }
 }

@@ -13,11 +13,14 @@ public struct RunOptions: Sendable {
   public var retry: Int?
   /// Run each test up to this many times, stopping at its first failure: a hunt for flaky tests.
   public var repeatCount: Int?
+  /// Measure line coverage, also when the run's coverage is not enabled.
+  public var coverage: Bool
 
   public init(
     filters: [String] = [], bail: Bool = false, passWithNoTests: Bool = false, updateSnapshots: Bool = false,
-    retry: Int? = nil, repeatCount: Int? = nil
+    retry: Int? = nil, repeatCount: Int? = nil, coverage: Bool = false
   ) {
+    self.coverage = coverage
     self.filters = filters
     self.bail = bail
     self.passWithNoTests = passWithNoTests
@@ -49,7 +52,8 @@ public final class Runner {
   }
 
   public func run(_ run: TestRun, on device: Device, options: RunOptions) throws -> RunReport {
-    let setup = try prepare(run, device)
+    let coverage = options.coverage || run.coverage.enabled
+    let setup = try prepare(run, device, coverage: coverage)
     reporter.runStarted(
       name: run.name, scheme: setup.scheme, destination: setup.destination.label,
       slowTestThreshold: Double(run.slowTestThreshold) / 1000)
@@ -117,6 +121,25 @@ public final class Runner {
             hint: "The tests stopped before xcodebuild finished the result bundle. The log shows why."))
       }
     }
+    if coverage, let bundle = report.resultBundlePath {
+      do {
+        let measured = try CoverageReport.read(
+          bundle: URL(fileURLWithPath: bundle), testTargets: Set(report.tests.map(\.target)),
+          only: run.coverage.targets, threshold: run.coverage.lines)
+        report.coverage = measured
+        if !measured.meetsThreshold, let threshold = measured.threshold {
+          report.errors.append(
+            Issue(
+              message: String(format: "line coverage %.2f%% is below the %g%% of coverage.lines", measured.percent, threshold),
+              hint: "Test the uncovered code, or lower the run's coverage.lines."))
+        }
+      } catch {
+        report.errors.append(
+          Issue(
+            message: "cannot read the coverage of \(bundle): \(error)",
+            hint: "The tests ran without coverage data; the log shows whether xcodebuild enabled it."))
+      }
+    }
     report.snapshots = SnapshotSummary(report.tests)
     let failedBeforeSnapshots = report.count(.failed)
     report.tests = report.tests.map(Snapshots.settle)
@@ -142,7 +165,7 @@ public final class Runner {
 
   /// The identifiers of every test of the scheme, after a build.
   public func list(_ run: TestRun, on device: Device) throws -> (report: RunReport?, identifiers: [String]) {
-    let setup = try prepare(run, device)
+    let setup = try prepare(run, device, coverage: false)
     reporter.runStarted(
       name: run.name, scheme: setup.scheme, destination: setup.destination.label,
       slowTestThreshold: Double(run.slowTestThreshold) / 1000)
@@ -168,7 +191,7 @@ public final class Runner {
     let artifacts: URL
   }
 
-  private func prepare(_ run: TestRun, _ device: Device) throws -> Setup {
+  private func prepare(_ run: TestRun, _ device: Device, coverage: Bool) throws -> Setup {
     let (container, directory) = Schemes.location(of: run, in: root)
     let scheme = try run.scheme ?? Schemes.detect(container: container, directory: directory)
     let artifacts = Self.artifactsDirectory(root: root, run: "\(run.name)-\(device.name)")
@@ -178,8 +201,8 @@ public final class Runner {
     if let udid = destination.simulatorToShutDown, !simulatorsToShutDown.contains(udid) {
       simulatorsToShutDown.append(udid)
     }
-    let arguments = container + ["-scheme", scheme, "-destination", destination.argument] + run.xcodebuildArgs
-      + passthroughArguments
+    let arguments = container + ["-scheme", scheme, "-destination", destination.argument]
+      + (coverage ? ["-enableCodeCoverage", "YES"] : []) + run.xcodebuildArgs + passthroughArguments
     return Setup(
       scheme: scheme, destination: destination, directory: directory,
       arguments: arguments + buildFolder(of: ([directory.path] + container).joined(separator: " "), arguments: arguments),
