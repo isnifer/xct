@@ -19,18 +19,21 @@ public struct RunOptions: Sendable {
 public final class Runner {
   let root: URL
   let reporter: Reporter
+  /// The arguments after `--` on the command line, for every xcodebuild call.
+  let passthroughArguments: [String]
   private var simulatorsToShutDown: [String] = []
 
-  public init(root: URL, reporter: Reporter) {
+  public init(root: URL, reporter: Reporter, passthroughArguments: [String] = []) {
     self.root = root
     self.reporter = reporter
+    self.passthroughArguments = passthroughArguments
   }
 
-  public func run(_ config: RunConfig, options: RunOptions) throws -> RunReport {
-    let setup = try prepare(config)
-    reporter.runStarted(name: config.name, scheme: setup.scheme, destination: setup.destination.label)
+  public func run(_ run: TestRun, on device: Device, options: RunOptions) throws -> RunReport {
+    let setup = try prepare(run, device)
+    reporter.runStarted(name: run.name, scheme: setup.scheme, destination: setup.destination.label)
     var report = RunReport(
-      name: config.name ?? setup.scheme, scheme: setup.scheme, destination: setup.destination.label, outcome: .passed,
+      name: "\(run.name) · \(device.name)", scheme: setup.scheme, destination: setup.destination.label, outcome: .passed,
       buildDuration: 0, testDuration: 0, tests: [], errors: [], logPath: "", resultBundlePath: nil)
 
     guard try build(setup, into: &report) else { return report }
@@ -42,9 +45,8 @@ public final class Runner {
         report.outcome = options.passWithNoTests ? .passed : .noTests
         return report
       }
-      let file = setup.artifacts.appending(path: "only-testing.txt")
-      try selected.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
-      onlyTesting = ["-only-testing", "@\(file.path)"]
+      // One argument per test: the response file form (`-only-testing @file`) exists only since Xcode 27.
+      onlyTesting = selected.map { "-only-testing:\($0)" }
     }
 
     let bundle = setup.artifacts.appending(path: "test.xcresult")
@@ -94,11 +96,11 @@ public final class Runner {
   }
 
   /// The identifiers of every test of the scheme, after a build.
-  public func list(_ config: RunConfig) throws -> (report: RunReport?, identifiers: [String]) {
-    let setup = try prepare(config)
-    reporter.runStarted(name: config.name, scheme: setup.scheme, destination: setup.destination.label)
+  public func list(_ run: TestRun, on device: Device) throws -> (report: RunReport?, identifiers: [String]) {
+    let setup = try prepare(run, device)
+    reporter.runStarted(name: run.name, scheme: setup.scheme, destination: setup.destination.label)
     var report = RunReport(
-      name: config.name ?? setup.scheme, scheme: setup.scheme, destination: setup.destination.label, outcome: .passed,
+      name: "\(run.name) · \(device.name)", scheme: setup.scheme, destination: setup.destination.label, outcome: .passed,
       buildDuration: 0, testDuration: 0, tests: [], errors: [], logPath: "", resultBundlePath: nil)
     guard try build(setup, into: &report) else { return (report, []) }
     return (nil, try enumerate(setup))
@@ -119,22 +121,20 @@ public final class Runner {
     let artifacts: URL
   }
 
-  private func prepare(_ config: RunConfig) throws -> Setup {
-    let directory = config.directory.map { root.appending(path: $0) } ?? root
-    var container: [String] = []
-    if let project = config.project { container = ["-project", root.appending(path: project).path] }
-    if let workspace = config.workspace { container = ["-workspace", root.appending(path: workspace).path] }
-    let scheme = try config.scheme ?? detectScheme(container: container, directory: directory)
-    let destination = try Destination.resolve(config)
+  private func prepare(_ run: TestRun, _ device: Device) throws -> Setup {
+    let (container, directory) = Schemes.location(of: run, in: root)
+    let scheme = try run.scheme ?? Schemes.detect(container: container, directory: directory)
+    let destination = try Destination.resolve(device)
     if let udid = destination.simulatorToShutDown, !simulatorsToShutDown.contains(udid) {
       simulatorsToShutDown.append(udid)
     }
-    let artifacts = Self.artifactsDirectory(root: root, run: config.name ?? scheme)
+    let artifacts = Self.artifactsDirectory(root: root, run: "\(run.name)-\(device.name)")
     try? FileManager.default.removeItem(at: artifacts)
     try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
     return Setup(
       scheme: scheme, destination: destination, directory: directory,
-      arguments: container + ["-scheme", scheme, "-destination", destination.argument] + config.xcodebuildArgs,
+      arguments: container + ["-scheme", scheme, "-destination", destination.argument] + run.xcodebuildArgs
+        + passthroughArguments,
       artifacts: artifacts)
   }
 
@@ -176,25 +176,6 @@ public final class Runner {
       throw XctError.tool(command: "xcodebuild -enumerate-tests", status: status, output: errors + "\nlog: \(log.path)")
     }
     return try TestEnumeration.identifiers(from: Data(contentsOf: output))
-  }
-
-  /// The one scheme of the container, or its `<Package>-Package` scheme that tests every target of a Swift package.
-  private func detectScheme(container: [String], directory: URL) throws -> String {
-    struct List: Decodable {
-      struct Container: Decodable { let schemes: [String] }
-      let project: Container?
-      let workspace: Container?
-    }
-    let list = try JSONDecoder().decode(
-      List.self, from: Shell.capture(["xcodebuild", "-list", "-json"] + container, in: directory))
-    let schemes = list.workspace?.schemes ?? list.project?.schemes ?? []
-    if schemes.count == 1 { return schemes[0] }
-    let packages = schemes.filter { $0.hasSuffix("-Package") }
-    if packages.count == 1 { return packages[0] }
-    throw XctError.configuration(
-      schemes.isEmpty
-        ? "no scheme found in \(directory.path)"
-        : "several schemes, pick one with --scheme or in \(ConfigFile.fileName): \(schemes.joined(separator: ", "))")
   }
 
   /// `~/Library/Caches/xct/<root>-<hash>/<run>`: the last run's logs and result bundles, replaced by the next run.

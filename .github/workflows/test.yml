@@ -15,3 +15,9 @@ jobs:
         run: swift build
       - name: Unit and integration tests
         run: XCT_BINARY="$(swift build --show-bin-path)/xct" swift test
+      - name: Keep the result bundles of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xct-caches
+          path: ~/Library/Caches/xct

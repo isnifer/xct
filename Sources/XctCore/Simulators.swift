@@ -36,55 +36,41 @@ public struct SimulatorCatalog: Decodable, Sendable {
     case create(name: String, deviceType: String, runtime: String, runtimeName: String)
   }
 
-  /// The simulator a run tests on: the named one, else one of the device type, else a booted one, else the first one of
-  /// the newest runtime of the platform (or of the runtime `os` names).
-  public func choose(platform: Platform, device: String?, os: String?, simulator: String?) throws -> Choice {
+  /// The simulator a device of the configuration tests on, on the newest runtime of the platform that matches `os` and
+  /// has the model: the one named `simulator`, else the one named like the model (as Xcode names its own), created when
+  /// missing. Simulators with other names belong to someone else and are never taken.
+  public func choose(platform: Platform, model: String, os: String?, simulator: String?) throws -> Choice {
     let candidates = runtimes.filter { runtime in
       runtime.isAvailable && runtime.platform == platform.rawValue
         && (os.map { runtime.version == $0 || runtime.version.hasPrefix($0 + ".") } ?? true)
-    }
-    guard let runtime = candidates.max(by: { $0.version.compare($1.version, options: .numeric) == .orderedAscending })
-    else {
+    }.sorted { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
+    guard !candidates.isEmpty else {
       let installed = runtimes.filter { $0.isAvailable && $0.platform == platform.rawValue }.map(\.version)
       throw XctError.configuration(
-        "no \(platform.rawValue) \(os ?? "") simulator runtime is installed"
+        "no \(platform.rawValue)\(os.map { " " + $0 } ?? "") simulator runtime is installed"
           + (installed.isEmpty
             ? "; install one in Xcode > Settings > Components" : "; installed: \(installed.joined(separator: ", "))"))
     }
+    guard
+      let (runtime, type) = candidates.lazy.compactMap({ runtime in
+        runtime.supportedDeviceTypes.first { $0.name == model }.map { (runtime, $0) }
+      }).first
+    else {
+      let models = Set(candidates.flatMap { $0.supportedDeviceTypes.map(\.name) }).sorted()
+      throw XctError.configuration(
+        "no \(platform.rawValue)\(os.map { " " + $0 } ?? "") runtime has the model \"\(model)\"; models: "
+          + models.joined(separator: ", "))
+    }
     let runtimeName = "\(platform.rawValue) \(runtime.version)"
-    let available = (devices[runtime.identifier] ?? []).filter(\.isAvailable)
-    func existing(_ device: Device) -> Choice {
-      .existing(udid: device.udid, name: device.name, runtime: runtimeName, booted: device.state == "Booted")
+    let name = simulator ?? model
+    guard
+      let found = (devices[runtime.identifier] ?? []).first(where: {
+        $0.isAvailable && $0.name == name && $0.deviceTypeIdentifier == type.identifier
+      })
+    else {
+      return .create(name: name, deviceType: type.identifier, runtime: runtime.identifier, runtimeName: runtimeName)
     }
-    func deviceType(named name: String) throws -> DeviceType {
-      guard let type = runtime.supportedDeviceTypes.first(where: { $0.name == name }) else {
-        throw XctError.configuration(
-          "\(runtimeName) has no device type \"\(name)\"; it has: "
-            + runtime.supportedDeviceTypes.map(\.name).joined(separator: ", "))
-      }
-      return type
-    }
-
-    if let simulator {
-      if let found = available.first(where: { $0.name == simulator }) { return existing(found) }
-      guard let device else {
-        throw XctError.configuration(
-          "there is no \(runtimeName) simulator named \"\(simulator)\"; set device to have xct create it")
-      }
-      return .create(
-        name: simulator, deviceType: try deviceType(named: device).identifier, runtime: runtime.identifier,
-        runtimeName: runtimeName)
-    }
-    if let device {
-      let type = try deviceType(named: device)
-      let matching = available.filter { $0.deviceTypeIdentifier == type.identifier }
-      if let found = matching.first(where: { $0.state == "Booted" }) ?? matching.first { return existing(found) }
-      return .create(name: device, deviceType: type.identifier, runtime: runtime.identifier, runtimeName: runtimeName)
-    }
-    guard let found = available.first(where: { $0.state == "Booted" }) ?? available.first else {
-      throw XctError.configuration("\(runtimeName) has no simulator; set device to have xct create one")
-    }
-    return existing(found)
+    return .existing(udid: found.udid, name: found.name, runtime: runtimeName, booted: found.state == "Booted")
   }
 }
 
@@ -95,23 +81,22 @@ public struct Destination: Sendable {
   /// A simulator xct booted: shut down when xct ends.
   public let simulatorToShutDown: String?
 
-  public static func resolve(_ config: RunConfig) throws -> Destination {
-    if let destination = config.destination {
-      return Destination(argument: destination, label: destination, simulatorToShutDown: nil)
-    }
-    let platform = config.platform ?? .macOS
-    if platform == .macOS {
-      return Destination(argument: "platform=macOS", label: "macOS", simulatorToShutDown: nil)
-    }
-    switch try SimulatorCatalog.load().choose(
-      platform: platform, device: config.device, os: config.os, simulator: config.simulator)
-    {
-    case .existing(let udid, let name, let runtime, let booted):
-      return Destination(argument: "id=\(udid)", label: "\(name) · \(runtime)", simulatorToShutDown: booted ? nil : udid)
-    case .create(let name, let deviceType, let runtime, let runtimeName):
-      let udid = String(decoding: try Shell.capture(["simctl", "create", name, deviceType, runtime]), as: UTF8.self)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-      return Destination(argument: "id=\(udid)", label: "\(name) · \(runtimeName)", simulatorToShutDown: udid)
+  public static func resolve(_ device: Device) throws -> Destination {
+    switch device.kind {
+    case .mac:
+      return Destination(argument: "platform=macOS", label: "\(device.name) · macOS", simulatorToShutDown: nil)
+    case .realDevice(let udid):
+      return Destination(argument: "id=\(udid)", label: "\(device.name) · \(device.platform.rawValue) device", simulatorToShutDown: nil)
+    case .simulator(let model, let os, let simulator):
+      switch try SimulatorCatalog.load().choose(platform: device.platform, model: model, os: os, simulator: simulator) {
+      case .existing(let udid, let name, let runtime, let booted):
+        return Destination(
+          argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtime)", simulatorToShutDown: booted ? nil : udid)
+      case .create(let name, let deviceType, let runtime, let runtimeName):
+        let udid = String(decoding: try Shell.capture(["simctl", "create", name, deviceType, runtime]), as: UTF8.self)
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        return Destination(argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid)
+      }
     }
   }
 }

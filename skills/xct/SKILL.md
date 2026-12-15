@@ -1,0 +1,62 @@
+---
+name: xct
+description: Set up xct.config.json for an Apple platform project (Xcode project, workspace or Swift package) and run its XCTest and Swift Testing tests with xct. Use when the user asks to configure xct, to run, filter or watch tests of an iOS, iPadOS, macOS, tvOS, watchOS or visionOS project, or when a project already has xct.config.json.
+---
+
+# xct
+
+xct builds a scheme, runs its tests on the devices `xct.config.json` names and prints a short report. Its exit status
+is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70 a tool failed, 78 bad configuration,
+130 interrupted.
+
+## Set up the configuration
+
+1. Check the tool: `xct --version`. Missing: tell the user to install it (see the xct README); do not install it.
+2. Find what to test, from the project root:
+   - `xcodebuild -list -json` in each directory with an `.xcodeproj`, `.xcworkspace` or `Package.swift`: the schemes.
+     A test scheme usually ends in `Tests` or `UITests`; a Swift package tests every target with `<Package>-Package`.
+   - The platforms each scheme supports: `SUPPORTED_PLATFORMS` in
+     `xcodebuild -showBuildSettings -scheme <scheme> [-project …]`.
+3. Find the devices this Mac has:
+   - Simulator models and runtimes: `xcrun simctl list devicetypes` and `xcrun simctl list runtimes`.
+   - Real devices: `xcrun devicectl list devices` (the identifier column is the udid).
+   Ask the user which devices the tests must run on when the project does not say; never guess a real device.
+4. Write `xct.config.json` at the project root:
+
+   ```json
+   {
+     "$schema": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
+     "devices": {
+       "mac": { "platform": "macOS" },
+       "iphone": { "platform": "iOS", "model": "iPhone 17 Pro", "os": "26.2" },
+       "apple-tv": { "platform": "tvOS", "udid": "<udid>" }
+     },
+     "runs": [
+       { "name": "packages", "package": "Packages", "devices": ["mac"] },
+       { "name": "ui", "project": "App.xcodeproj", "scheme": "AppUITests", "devices": ["iphone"] }
+     ]
+   }
+   ```
+
+   - A device is `{ "platform": "macOS" }`, a simulator (`platform`, `model`, optional `os` and `simulator` name), or
+     a real device (`platform`, `udid`). `model` is the exact device type name from `simctl list devicetypes`.
+   - Give a simulator its own `simulator` name when another tool or project uses simulators of the same model: xct
+     then never shares one.
+   - A run has `name`, `devices`, at most one of `project`, `workspace` or `package` (paths relative to the file),
+     an optional `scheme` and optional `xcodebuildArgs`.
+   - Names are lower case letters, digits and dashes. The schema rejects any other key.
+5. Run `xct doctor` and fix every `×` line until it prints `ready`. A `!` line is a warning: a device no run uses, a
+   real device that is paired but not connected.
+
+## Run tests
+
+- `xct` runs every run on each of its devices. Narrow it with `--run <name>` and `--device <name>` (repeatable).
+- `xct <text>…` runs only tests whose `Target/Suite/test()` contains one of the texts. `xct list [text…]` prints the
+  identifiers.
+- `xct --bail` stops at the first failure; `xct watch` reruns on file changes (interactive use only, it never exits).
+- For a machine-readable result use `xct --reporter json`: standard output is one JSON document with `success` and
+  per run `outcome`, `tests` (each with `id`, `status`, `duration`, `issues` with `message`, `file`, `line`) and
+  `errors`.
+- Run xct in the foreground and read its output and exit status; do not tail or grep its log while it runs. The log
+  and the `.xcresult` of a failed run are named in the report.
+- Arguments after `--` go to xcodebuild unchanged.

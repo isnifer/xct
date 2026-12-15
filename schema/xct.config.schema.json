@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
+  "title": "xct configuration",
+  "description": "The devices xct tests on and the test runs it makes on them. `xct doctor` checks this file against the machine.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["devices", "runs"],
+  "properties": {
+    "$schema": {
+      "description": "This schema, for editors: https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
+      "type": "string"
+    },
+    "devices": {
+      "description": "Every device a run may test on, by name. Runs name the devices they test on.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/device" }
+    },
+    "runs": {
+      "description": "Test runs in the order `xct` makes them. Each run builds one scheme and tests it on each of its devices.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/run" }
+    }
+  },
+  "$defs": {
+    "name": {
+      "description": "Lower case letters, digits and dashes, starting with a letter or a digit: used on the command line.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "simulatorPlatform": {
+      "enum": ["iOS", "tvOS", "watchOS", "visionOS"]
+    },
+    "device": {
+      "oneOf": [
+        {
+          "title": "This Mac",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platform"],
+          "properties": {
+            "platform": { "const": "macOS" }
+          }
+        },
+        {
+          "title": "Simulator",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platform", "model"],
+          "properties": {
+            "platform": { "$ref": "#/$defs/simulatorPlatform" },
+            "model": {
+              "description": "Device type as `xcrun simctl list devicetypes` names it, e.g. \"iPhone 17 Pro\".",
+              "type": "string",
+              "minLength": 1
+            },
+            "os": {
+              "description": "Runtime version, e.g. \"26.2\" or \"26\"; the newest installed runtime that matches. Missing: the newest installed runtime of the platform.",
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+){0,2}$"
+            },
+            "simulator": {
+              "description": "A simulator of its own by this name, created from model and os the first time. Missing: any simulator of the model, a booted one first.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "title": "Real device",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platform", "udid"],
+          "properties": {
+            "platform": { "$ref": "#/$defs/simulatorPlatform" },
+            "udid": {
+              "description": "The device identifier, as `xcrun devicectl list devices` shows it.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "devices"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "project": {
+          "description": "Xcode project, relative to this file.",
+          "type": "string",
+          "pattern": "\\.xcodeproj$"
+        },
+        "workspace": {
+          "description": "Xcode workspace, relative to this file.",
+          "type": "string",
+          "pattern": "\\.xcworkspace$"
+        },
+        "package": {
+          "description": "Directory of a Swift package, relative to this file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "scheme": {
+          "description": "Scheme to test. Missing: the only scheme, or the `<Package>-Package` scheme of a Swift package.",
+          "type": "string",
+          "minLength": 1
+        },
+        "devices": {
+          "description": "Names of `devices` to test on, one after another.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
+        },
+        "xcodebuildArgs": {
+          "description": "More xcodebuild arguments, e.g. build settings \"NAME=value\".",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "allOf": [
+        { "not": { "required": ["project", "workspace"] } },
+        { "not": { "required": ["project", "package"] } },
+        { "not": { "required": ["workspace", "package"] } }
+      ]
+    }
+  }
+}

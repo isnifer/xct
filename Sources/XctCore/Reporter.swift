@@ -25,12 +25,12 @@ public struct Style: Sendable {
     return Style(colors: isatty(STDOUT_FILENO) == 1)
   }
 
-  func paint(_ text: String, _ code: String) -> String { colors ? "\u{1B}[\(code)m\(text)\u{1B}[0m" : text }
-  func green(_ text: String) -> String { paint(text, "32") }
-  func red(_ text: String) -> String { paint(text, "31") }
-  func yellow(_ text: String) -> String { paint(text, "33") }
-  func dim(_ text: String) -> String { paint(text, "2") }
-  func bold(_ text: String) -> String { paint(text, "1") }
+  public func paint(_ text: String, _ code: String) -> String { colors ? "\u{1B}[\(code)m\(text)\u{1B}[0m" : text }
+  public func green(_ text: String) -> String { paint(text, "32") }
+  public func red(_ text: String) -> String { paint(text, "31") }
+  public func yellow(_ text: String) -> String { paint(text, "33") }
+  public func dim(_ text: String) -> String { paint(text, "2") }
+  public func bold(_ text: String) -> String { paint(text, "1") }
   func badge(_ text: String, _ code: String) -> String { colors ? paint(" \(text) ", "\(code);1") : text }
 }
 

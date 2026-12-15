@@ -31,10 +31,13 @@ struct CommandTests {
     return Result(status: process.terminationStatus, output: String(decoding: output, as: UTF8.self))
   }
 
+  // Totals differ between Xcode versions (parameterized tests count per argument on some), so tests check lines that
+  // do not depend on them.
   @Test func passingTestsExitWithZero() throws {
     let result = try xct([], in: "Sample")
     #expect(result.status == 0)
-    #expect(result.output.contains(" Tests     7 passed | 2 skipped (9)"))
+    #expect(result.output.contains(" ✓ SampleTests/ArithmeticTests (4 tests)"))
+    #expect(result.output.contains(" passed | 2 skipped ("))
     #expect(!result.output.contains("\u{1B}["))
   }
 
@@ -43,7 +46,8 @@ struct CommandTests {
     #expect(result.status == 1)
     #expect(result.output.contains("FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()"))
     #expect(result.output.contains("  ❯ Tests/SampleTests/ArithmeticTests.swift:7"))
-    #expect(result.output.contains(" Tests     2 failed | 5 passed | 2 skipped (9)"))
+    #expect(result.output.contains("XCTAssertEqual failed: (\"4\") is not equal to (\"5\") - two and two"))
+    #expect(result.output.contains(" Tests     2 failed | "))
   }
 
   @Test func aFilterRunsOnlyMatchingTests() throws {
@@ -74,7 +78,11 @@ struct CommandTests {
     #expect(document["success"] as? Bool == false)
     let run = try #require((document["runs"] as? [[String: Any]])?.first)
     #expect(run["outcome"] as? String == "failed")
-    #expect((run["tests"] as? [Any])?.count == 9)
+    let failed = (run["tests"] as? [[String: Any]])?.filter { $0["status"] as? String == "failed" } ?? []
+    #expect(failed.compactMap { $0["id"] as? String }.sorted() == [
+      "SampleTests/Addition/failsOnPurpose()", "SampleTests/ArithmeticTests/testFailsOnPurpose()",
+    ])
+    #expect(failed.allSatisfy { ($0["issues"] as? [Any])?.isEmpty == false })
   }
 
   @Test func listPrintsIdentifiersOnly() throws {
@@ -89,7 +97,13 @@ struct CommandTests {
     #expect(result.output.contains(" Tests     1 passed (1)"))
   }
 
-  @Test func aBadPlatformIsAConfigurationError() throws {
-    #expect(try xct(["--platform", "android"], in: "Sample").status == 78)
+  @Test func anUnknownDeviceIsAConfigurationError() throws {
+    #expect(try xct(["--device", "android"], in: "Sample").status == 78)
+  }
+
+  @Test func doctorPassesAConfigurationThatFitsThisMac() throws {
+    let result = try xct(["doctor"], in: "Sample")
+    #expect(result.status == 0)
+    #expect(result.output.contains(" ✓ run sample: Sample on mac"))
   }
 }
