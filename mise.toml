@@ -1,0 +1,17 @@
+# Commands of the repo: `mise tasks` lists them, `mise run <task>` runs one. Swift comes with Xcode.
+
+[tasks.build]
+description = "Build xct for debugging"
+run = "swift build"
+
+[tasks.test]
+description = "Unit tests: parsers, configuration, simulator choice, the text report"
+run = "swift test"
+
+[tasks."test:integration"]
+description = "Unit tests, then the built xct on the fixture packages on the Mac (builds and runs real tests)"
+run = ['swift build', 'XCT_BINARY="$(swift build --show-bin-path)/xct" swift test']
+
+[tasks.install]
+description = "Build a release xct and copy it to ~/.local/bin"
+run = ['swift build -c release', 'install -d ~/.local/bin', 'install "$(swift build -c release --show-bin-path)/xct" ~/.local/bin/xct']

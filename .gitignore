@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+Fixtures/*/.build/
+Fixtures/*/.swiftpm/

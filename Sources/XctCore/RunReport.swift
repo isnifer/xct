@@ -1,0 +1,61 @@
+import Foundation
+
+public enum TestStatus: String, Codable, Sendable {
+  case passed, failed, skipped
+}
+
+public struct Issue: Codable, Equatable, Sendable {
+  public let message: String
+  public let file: String?
+  public let line: Int?
+  public let column: Int?
+
+  public init(message: String, file: String? = nil, line: Int? = nil, column: Int? = nil) {
+    self.message = message
+    self.file = file
+    self.line = line
+    self.column = column
+  }
+}
+
+public struct TestResult: Codable, Equatable, Sendable {
+  /// `Target/Suite/test()`: what `xct <filter>` matches and `-only-testing:` takes.
+  public let id: String
+  public let target: String
+  /// The suite path inside the target, nested suites joined by `/`.
+  public let suite: String
+  public let name: String
+  public let status: TestStatus
+  public let duration: Double
+  public var issues: [Issue]
+}
+
+public enum RunOutcome: String, Codable, Sendable {
+  case passed, failed, buildFailed, noTests, interrupted
+
+  /// The process exit status of an outcome; the worst outcome of all runs decides how xct exits.
+  public var exitCode: Int32 {
+    switch self {
+    case .passed: 0
+    case .failed, .noTests: 1
+    case .buildFailed: 2
+    case .interrupted: 130
+    }
+  }
+}
+
+public struct RunReport: Codable, Sendable {
+  public let name: String
+  public let scheme: String
+  public let destination: String
+  public var outcome: RunOutcome
+  public var buildDuration: Double
+  public var testDuration: Double
+  public var tests: [TestResult]
+  /// Build errors, and failures no test owns (a crashed test runner, xcodebuild refusing the arguments).
+  public var errors: [Issue]
+  public var logPath: String
+  public var resultBundlePath: String?
+
+  public func count(_ status: TestStatus) -> Int { tests.count { $0.status == status } }
+}

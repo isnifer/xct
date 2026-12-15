@@ -1,0 +1,178 @@
+import Foundation
+
+public protocol Reporter: AnyObject {
+  func runStarted(name: String?, scheme: String, destination: String)
+  func building()
+  func testFinished(_ test: TestResult)
+  func suiteFinished(target: String, suite: String)
+  func runFinished(_ report: RunReport)
+  func finished(_ reports: [RunReport])
+  /// Something the user should know that is not a result, on standard error.
+  func warn(_ message: String)
+}
+
+/// Colors only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on (https://no-color.org).
+public struct Style: Sendable {
+  public let colors: Bool
+
+  public init(colors: Bool) { self.colors = colors }
+
+  public static func detect(environment: [String: String] = ProcessInfo.processInfo.environment) -> Style {
+    if let force = environment["FORCE_COLOR"], force != "0" { return Style(colors: true) }
+    if environment["NO_COLOR"].map({ !$0.isEmpty }) == true || environment["TERM"] == "dumb" {
+      return Style(colors: false)
+    }
+    return Style(colors: isatty(STDOUT_FILENO) == 1)
+  }
+
+  func paint(_ text: String, _ code: String) -> String { colors ? "\u{1B}[\(code)m\(text)\u{1B}[0m" : text }
+  func green(_ text: String) -> String { paint(text, "32") }
+  func red(_ text: String) -> String { paint(text, "31") }
+  func yellow(_ text: String) -> String { paint(text, "33") }
+  func dim(_ text: String) -> String { paint(text, "2") }
+  func bold(_ text: String) -> String { paint(text, "1") }
+  func badge(_ text: String, _ code: String) -> String { colors ? paint(" \(text) ", "\(code);1") : text }
+}
+
+public func formatDuration(_ seconds: Double) -> String {
+  if seconds < 1 { return "\(Int((seconds * 1000).rounded()))ms" }
+  if seconds < 60 { return String(format: "%.2fs", seconds) }
+  let total = Int(seconds.rounded())
+  return "\(total / 60)m \(total % 60)s"
+}
+
+/// The human report, like vitest's: one line per suite (per test with `verbose`), the failures with their messages and
+/// source lines after the run, then the counts.
+public final class TextReporter: Reporter {
+  let style: Style
+  let verbose: Bool
+  let directory: String
+  private let write: (String) -> Void
+  private var pending: [String: [TestResult]] = [:]
+  private var order: [String] = []
+
+  public init(
+    style: Style, verbose: Bool, directory: String = FileManager.default.currentDirectoryPath,
+    write: @escaping (String) -> Void = { print($0) }
+  ) {
+    self.style = style
+    self.verbose = verbose
+    self.directory = directory
+    self.write = write
+  }
+
+  public func runStarted(name: String?, scheme: String, destination: String) {
+    let title = [name, scheme].compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    write("\n\(style.badge("RUN", "44")) \(title.joined(separator: " · ")) \(style.dim("· \(destination)"))")
+  }
+
+  public func building() { write(style.dim(" building for testing…")) }
+
+  public func testFinished(_ test: TestResult) {
+    if verbose {
+      write(" \(mark(test.status)) \(test.id) \(style.dim(formatDuration(test.duration)))")
+      return
+    }
+    let key = test.target + "/" + test.suite
+    if pending[key] == nil { order.append(key) }
+    pending[key, default: []].append(test)
+  }
+
+  public func suiteFinished(target: String, suite: String) {
+    if !verbose { flush(target + "/" + suite) }
+  }
+
+  public func runFinished(_ report: RunReport) {
+    order.forEach(flush)
+    order = []
+    if report.outcome == .buildFailed {
+      write("\n\(style.badge("BUILD FAILED", "41")) \(report.scheme)")
+      report.errors.forEach { write(" \(style.red("×")) \(describe($0))") }
+      write(style.dim(" log: \(report.logPath)"))
+      return
+    }
+    let failed = report.tests.filter { $0.status == .failed }
+    if !failed.isEmpty || !report.errors.isEmpty {
+      write("\n" + style.red("⎯⎯⎯ Failed Tests \(failed.count) ⎯⎯⎯"))
+      for test in failed {
+        write("\n\(style.badge("FAIL", "41")) \(test.id)")
+        test.issues.forEach { write(describe($0)) }
+      }
+      for error in report.errors { write("\n\(style.badge("ERROR", "41")) \(describe(error))") }
+      write(style.dim("\n log: \(report.logPath)"))
+    }
+    var counts: [String] = []
+    if !failed.isEmpty { counts.append(style.red("\(failed.count) failed")) }
+    counts.append(style.green("\(report.count(.passed)) passed"))
+    if report.count(.skipped) > 0 { counts.append(style.yellow("\(report.count(.skipped)) skipped")) }
+    write("")
+    switch report.outcome {
+    case .noTests: write(style.yellow(" No test found"))
+    case .interrupted: write(style.yellow(" Interrupted"))
+    default: break
+    }
+    write(" \(style.dim("Tests"))     \(counts.joined(separator: style.dim(" | "))) \(style.dim("(\(report.tests.count))"))")
+    write(
+      " \(style.dim("Duration"))  \(formatDuration(report.buildDuration + report.testDuration)) "
+        + style.dim("(build \(formatDuration(report.buildDuration)), tests \(formatDuration(report.testDuration)))"))
+  }
+
+  public func finished(_ reports: [RunReport]) {}
+
+  public func warn(_ message: String) { FileHandle.standardError.write(Data("xct: \(message)\n".utf8)) }
+
+  private func flush(_ key: String) {
+    guard let tests = pending.removeValue(forKey: key) else { return }
+    order.removeAll { $0 == key }
+    let failed = tests.filter { $0.status == .failed }
+    let duration = formatDuration(tests.reduce(0) { $0 + $1.duration })
+    let summary = "\(tests.count) test\(tests.count == 1 ? "" : "s")" + (failed.isEmpty ? "" : style.red(" | \(failed.count) failed"))
+    let status: TestStatus =
+      !failed.isEmpty ? .failed : tests.allSatisfy { $0.status == .skipped } ? .skipped : .passed
+    write(" \(mark(status)) \(key) \(style.dim("("))\(summary)\(style.dim(")")) \(style.dim(duration))")
+    failed.forEach { write("   \(mark(.failed)) \($0.name) \(style.dim(formatDuration($0.duration)))") }
+  }
+
+  private func mark(_ status: TestStatus) -> String {
+    switch status {
+    case .passed: style.green("✓")
+    case .failed: style.red("×")
+    case .skipped: style.yellow("↓")
+    }
+  }
+
+  private func describe(_ issue: Issue) -> String {
+    var text = style.red(issue.message)
+    if let file = issue.file {
+      let path = file.hasPrefix(directory + "/") ? String(file.dropFirst(directory.count + 1)) : file
+      let place = [path, issue.line.map(String.init), issue.column.map(String.init)].compactMap { $0 }
+      text += "\n" + style.dim("  ❯ ") + place.joined(separator: ":")
+    }
+    return text
+  }
+}
+
+/// One JSON document on standard output when every run is done, nothing before it.
+public final class JSONReporter: Reporter {
+  private let write: (String) -> Void
+
+  public init(write: @escaping (String) -> Void = { print($0) }) { self.write = write }
+
+  public func runStarted(name: String?, scheme: String, destination: String) {}
+  public func building() {}
+  public func testFinished(_ test: TestResult) {}
+  public func suiteFinished(target: String, suite: String) {}
+  public func runFinished(_ report: RunReport) {}
+  public func warn(_ message: String) { FileHandle.standardError.write(Data("xct: \(message)\n".utf8)) }
+
+  public func finished(_ reports: [RunReport]) {
+    struct Document: Encodable {
+      let success: Bool
+      let runs: [RunReport]
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    let document = Document(success: reports.allSatisfy { $0.outcome == .passed }, runs: reports)
+    write(String(decoding: (try? encoder.encode(document)) ?? Data(), as: UTF8.self))
+  }
+}
