@@ -8,7 +8,7 @@ public struct DoctorCheck: Equatable, Sendable {
   public let message: String
 }
 
-/// Checks the configuration against its rules and against this Mac: Xcode, the runtimes, models and real devices the
+/// Checks the configuration against its rules and against this Mac: Xcode, the runtimes, models and physical devices the
 /// devices name, and the projects and schemes the runs name. Nothing is built, booted or created.
 public enum Doctor {
   public static func check(file: URL) -> [DoctorCheck] {
@@ -25,13 +25,13 @@ public enum Doctor {
     checks.append(checkXcode())
 
     let simulators = Result { try SimulatorCatalog.load() }
-    let realDevices = Result { try RealDevices.load() }
+    let physicalDevices = Result { try PhysicalDevices.load() }
     for (name, device) in config.devices.sorted(by: { $0.key < $1.key }) {
       let subject = "device \(name)"
-      if !config.runs.contains(where: { $0.devices.contains(name) }) {
+      if name != XctConfig.mac.name, !config.runs.contains(where: { $0.devices.contains(name) }) {
         checks.append(DoctorCheck(level: .warning, subject: subject, message: "no run tests on it"))
       }
-      checks.append(check(device, subject: subject, simulators: simulators, realDevices: realDevices))
+      checks.append(check(device, subject: subject, simulators: simulators, physicalDevices: physicalDevices))
     }
     for run in config.runs { checks.append(check(run, root: config.directory)) }
     return checks
@@ -62,7 +62,7 @@ public enum Doctor {
 
   private static func check(
     _ device: Device, subject: String, simulators: Result<SimulatorCatalog, any Error>,
-    realDevices: Result<[RealDevices.Entry], any Error>
+    physicalDevices: Result<[PhysicalDevices.Entry], any Error>
   ) -> DoctorCheck {
     do {
       switch device.kind {
@@ -76,8 +76,8 @@ public enum Doctor {
           return DoctorCheck(
             level: .ok, subject: subject, message: "simulator \(name) · \(runtimeName), created on the first run")
         }
-      case .realDevice(let udid):
-        guard let entry = try realDevices.get().first(where: { $0.udid == udid }) else {
+      case .physical(let udid):
+        guard let entry = try physicalDevices.get().first(where: { $0.udid == udid }) else {
           return DoctorCheck(level: .failure, subject: subject, message: "\(udid) is not paired with this Mac")
         }
         guard entry.platform == device.platform.rawValue else {
@@ -120,8 +120,8 @@ public enum Doctor {
   }
 }
 
-/// The real devices paired with this Mac, as `xcrun devicectl list devices` reports them.
-enum RealDevices {
+/// The physical devices paired with this Mac, as `xcrun devicectl list devices` reports them.
+enum PhysicalDevices {
   struct Entry {
     let udid: String
     let name: String

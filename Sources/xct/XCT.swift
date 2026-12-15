@@ -12,7 +12,7 @@ struct XCT: ParsableCommand {
       passed, 1 a test failed or none matched, 2 the build failed, 64 bad usage, 70 a tool failed, 78 bad \
       configuration, 130 interrupted.
       """,
-    version: "0.4.0",
+    version: "0.5.0",
     subcommands: [Run.self, Watch.self, List.self, Doctor.self],
     defaultSubcommand: Run.self)
 }
@@ -21,8 +21,13 @@ struct Selection: ParsableArguments {
   @Option(name: .customLong("run"), help: "Only this run of the configuration; repeat for several.")
   var runs: [String] = []
 
-  @Option(name: .customLong("device"), help: "Only on this device of the configuration; repeat for several.")
+  @Option(
+    name: .customLong("device"),
+    help: "Only on this device of the configuration, physical ones included; repeat for several.")
   var devices: [String] = []
+
+  @Flag(help: "Also on the physical devices of the chosen runs. Without it, and without --device, xct tests on this Mac and simulators only.")
+  var physical = false
 
   /// Arguments after `--`, for xcodebuild. ArgumentParser allows no positional argument after the filters, so it
   /// passes these as filters too: `split` takes them back.
@@ -39,23 +44,7 @@ struct Selection: ParsableArguments {
         "no \(XctConfig.fileName) in \(current.path) or above; it names the devices and runs, see the README")
     }
     let config = try XctConfig.load(file)
-    if let unknown = runs.first(where: { name in !config.runs.contains { $0.name == name } }) {
-      throw XctError.configuration(
-        "no run \"\(unknown)\"; runs: \(config.runs.map(\.name).joined(separator: ", "))")
-    }
-    if let unknown = devices.first(where: { config.devices[$0] == nil }) {
-      throw XctError.configuration(
-        "no device \"\(unknown)\"; devices: \(config.devices.keys.sorted().joined(separator: ", "))")
-    }
-    let steps = config.runs.filter { runs.isEmpty || runs.contains($0.name) }.flatMap { run in
-      run.devices.filter { devices.isEmpty || devices.contains($0) }.compactMap { name in
-        config.devices[name].map { (run: run, device: $0) }
-      }
-    }
-    guard !steps.isEmpty else {
-      throw XctError.configuration("no chosen run tests on \(devices.joined(separator: ", "))")
-    }
-    return (config, steps)
+    return (config, try config.steps(runs: runs, devices: devices, physical: physical))
   }
 }
 

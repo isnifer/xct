@@ -2,11 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
   "title": "xct configuration",
-  "description": "The devices xct tests on and the test runs it makes on them. `xct doctor` checks this file against the machine.",
+  "description": "The simulators and physical devices xct tests on, besides this Mac, and the test runs it makes on them. `xct doctor` checks this file against the machine.",
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "devices",
     "runs"
   ],
   "properties": {
@@ -14,15 +13,24 @@
       "description": "This schema, for editors: https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
       "type": "string"
     },
-    "devices": {
-      "description": "Every device a run may test on, by name. Runs name the devices they test on.",
+    "simulators": {
+      "description": "Simulators by name. Runs name the devices they test on.",
       "type": "object",
-      "minProperties": 1,
       "propertyNames": {
-        "$ref": "#/$defs/name"
+        "$ref": "#/$defs/deviceName"
       },
       "additionalProperties": {
-        "$ref": "#/$defs/device"
+        "$ref": "#/$defs/simulator"
+      }
+    },
+    "physicalDevices": {
+      "description": "Physical devices by name. Bare `xct` skips them: `--device <name>` or `--physical` tests on them.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/deviceName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/physicalDevice"
       }
     },
     "runs": {
@@ -40,7 +48,20 @@
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*$"
     },
-    "simulatorPlatform": {
+    "deviceName": {
+      "description": "A name for the command line: lower case letters, digits and dashes. \"mac\" is this Mac and is taken.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/name"
+        },
+        {
+          "not": {
+            "const": "mac"
+          }
+        }
+      ]
+    },
+    "devicePlatform": {
       "enum": [
         "iOS",
         "tvOS",
@@ -48,192 +69,335 @@
         "visionOS"
       ]
     },
-    "device": {
-      "oneOf": [
-        {
-          "title": "This Mac",
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "platform"
-          ],
-          "properties": {
-            "platform": {
-              "const": "macOS"
-            }
-          }
+    "simulator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "model"
+      ],
+      "properties": {
+        "platform": {
+          "$ref": "#/$defs/devicePlatform"
         },
-        {
-          "title": "Simulator",
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "platform",
-            "model"
-          ],
-          "properties": {
-            "platform": {
-              "$ref": "#/$defs/simulatorPlatform"
+        "model": {
+          "description": "Device type as `xcrun simctl list devicetypes` names it, e.g. \"iPhone 17 Pro\". The known models are those of the newest Xcode at xct's release, for completion; `xct doctor` checks the model against this Mac.",
+          "anyOf": [
+            {
+              "title": "Known models",
+              "enum": [
+                "Apple TV",
+                "Apple TV 4K",
+                "Apple TV 4K (2nd generation)",
+                "Apple TV 4K (2nd generation) (at 1080p)",
+                "Apple TV 4K (3rd generation)",
+                "Apple TV 4K (3rd generation) (at 1080p)",
+                "Apple TV 4K (4th generation)",
+                "Apple TV 4K (4th generation) (at 1080p)",
+                "Apple TV 4K (at 1080p)",
+                "Apple Vision Pro",
+                "Apple Vision Pro (at 2732x2048)",
+                "Apple Watch SE (40mm)",
+                "Apple Watch SE (40mm) (2nd generation)",
+                "Apple Watch SE (44mm)",
+                "Apple Watch SE (44mm) (2nd generation)",
+                "Apple Watch SE 3 (40mm)",
+                "Apple Watch SE 3 (44mm)",
+                "Apple Watch Series 10 (42mm)",
+                "Apple Watch Series 10 (46mm)",
+                "Apple Watch Series 11 (42mm)",
+                "Apple Watch Series 11 (46mm)",
+                "Apple Watch Series 12 (42mm)",
+                "Apple Watch Series 12 (46mm)",
+                "Apple Watch Series 2 (38mm)",
+                "Apple Watch Series 2 (42mm)",
+                "Apple Watch Series 3 (38mm)",
+                "Apple Watch Series 3 (42mm)",
+                "Apple Watch Series 4 (40mm)",
+                "Apple Watch Series 4 (44mm)",
+                "Apple Watch Series 5 (40mm)",
+                "Apple Watch Series 5 (44mm)",
+                "Apple Watch Series 6 (40mm)",
+                "Apple Watch Series 6 (44mm)",
+                "Apple Watch Series 7 (41mm)",
+                "Apple Watch Series 7 (45mm)",
+                "Apple Watch Series 8 (41mm)",
+                "Apple Watch Series 8 (45mm)",
+                "Apple Watch Series 9 (41mm)",
+                "Apple Watch Series 9 (45mm)",
+                "Apple Watch Ultra (49mm)",
+                "Apple Watch Ultra 2 (49mm)",
+                "Apple Watch Ultra 3 (49mm)",
+                "Apple Watch Ultra 4 (49mm)",
+                "iPad (10th generation)",
+                "iPad (5th generation)",
+                "iPad (6th generation)",
+                "iPad (7th generation)",
+                "iPad (8th generation)",
+                "iPad (9th generation)",
+                "iPad (A16)",
+                "iPad Air (3rd generation)",
+                "iPad Air (4th generation)",
+                "iPad Air (5th generation)",
+                "iPad Air 11-inch (M2)",
+                "iPad Air 11-inch (M3)",
+                "iPad Air 11-inch (M4)",
+                "iPad Air 13-inch (M2)",
+                "iPad Air 13-inch (M3)",
+                "iPad Air 13-inch (M4)",
+                "iPad Air 2",
+                "iPad Pro (10.5-inch)",
+                "iPad Pro (11-inch) (1st generation)",
+                "iPad Pro (11-inch) (2nd generation)",
+                "iPad Pro (11-inch) (3rd generation)",
+                "iPad Pro (11-inch) (4th generation)",
+                "iPad Pro (11-inch) (4th generation) (16GB)",
+                "iPad Pro (12.9-inch) (1st generation)",
+                "iPad Pro (12.9-inch) (2nd generation)",
+                "iPad Pro (12.9-inch) (3rd generation)",
+                "iPad Pro (12.9-inch) (4th generation)",
+                "iPad Pro (12.9-inch) (5th generation)",
+                "iPad Pro (12.9-inch) (6th generation)",
+                "iPad Pro (12.9-inch) (6th generation) (16GB)",
+                "iPad Pro (9.7-inch)",
+                "iPad Pro 11-inch (M4)",
+                "iPad Pro 11-inch (M4) (16GB)",
+                "iPad Pro 11-inch (M5)",
+                "iPad Pro 11-inch (M5) (16GB)",
+                "iPad Pro 13-inch (M4)",
+                "iPad Pro 13-inch (M4) (16GB)",
+                "iPad Pro 13-inch (M5)",
+                "iPad Pro 13-inch (M5) (16GB)",
+                "iPad mini (5th generation)",
+                "iPad mini (6th generation)",
+                "iPad mini (A17 Pro)",
+                "iPad mini (A20 Pro)",
+                "iPad mini 4",
+                "iPhone 11",
+                "iPhone 11 Pro",
+                "iPhone 11 Pro Max",
+                "iPhone 12",
+                "iPhone 12 Pro",
+                "iPhone 12 Pro Max",
+                "iPhone 12 mini",
+                "iPhone 13",
+                "iPhone 13 Pro",
+                "iPhone 13 Pro Max",
+                "iPhone 13 mini",
+                "iPhone 14",
+                "iPhone 14 Plus",
+                "iPhone 14 Pro",
+                "iPhone 14 Pro Max",
+                "iPhone 15",
+                "iPhone 15 Plus",
+                "iPhone 15 Pro",
+                "iPhone 15 Pro Max",
+                "iPhone 16",
+                "iPhone 16 Plus",
+                "iPhone 16 Pro",
+                "iPhone 16 Pro Max",
+                "iPhone 16e",
+                "iPhone 17",
+                "iPhone 17 Pro",
+                "iPhone 17 Pro Max",
+                "iPhone 17e",
+                "iPhone 18 Pro",
+                "iPhone 18 Pro Max",
+                "iPhone 6s",
+                "iPhone 6s Plus",
+                "iPhone 7",
+                "iPhone 7 Plus",
+                "iPhone 8",
+                "iPhone 8 Plus",
+                "iPhone Air",
+                "iPhone Duo",
+                "iPhone SE (1st generation)",
+                "iPhone SE (2nd generation)",
+                "iPhone SE (3rd generation)",
+                "iPhone X",
+                "iPhone Xs",
+                "iPhone Xs Max",
+                "iPhone Xʀ",
+                "iPod touch (7th generation)"
+              ]
             },
-            "model": {
-              "description": "Device type as `xcrun simctl list devicetypes` names it, e.g. \"iPhone 17 Pro\".",
+            {
               "type": "string",
               "minLength": 1
+            }
+          ]
+        },
+        "os": {
+          "description": "Runtime version, e.g. \"26.2\" or \"26\"; the newest installed runtime that matches and has the model. Missing: the newest installed runtime of the platform that has the model. `xct doctor` checks it against this Mac.",
+          "anyOf": [
+            {
+              "title": "Known versions",
+              "enum": [
+                "18",
+                "18.3",
+                "26",
+                "26.0",
+                "26.2",
+                "26.4",
+                "27",
+                "27.0",
+                "27.2"
+              ]
             },
-            "os": {
-              "description": "Runtime version, e.g. \"26.2\" or \"26\"; the newest installed runtime that matches. Missing: the newest installed runtime of the platform.",
+            {
               "type": "string",
               "pattern": "^[0-9]+(\\.[0-9]+){0,2}$"
-            },
-            "simulator": {
-              "description": "The simulator by this name, created from model and os the first time. Missing: the simulator named like the model.",
-              "type": "string",
-              "minLength": 1
-            },
-            "settings": {
-              "description": "Simulator settings xct applies before each run; a missing one stays as the simulator has it.",
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "hardwareKeyboard": {
-                  "description": "false: text goes through the on-screen keyboard. With the Mac's keyboard connected iOS shows its shortcut bar instead, and XCUITest can wait a minute at each step while a text field has focus.",
-                  "type": "boolean"
-                },
-                "passwordAutoFill": {
-                  "description": "false: iOS never offers to save a password over the app after a sign-in. iOS only.",
-                  "type": "boolean"
-                },
-                "statusBar": {
-                  "description": "Fixed status bar values, as `xcrun simctl status_bar <udid> override` takes them, so screenshots do not change with the clock, the network or the battery. iOS only.",
-                  "type": "object",
-                  "additionalProperties": false,
-                  "minProperties": 1,
-                  "properties": {
-                    "time": {
-                      "description": "A time like \"9:41\", or an ISO date like \"2026-12-14T05:41:00.000Z\" that also sets the date.",
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "dataNetwork": {
-                      "description": "The data network icon.",
-                      "enum": [
-                        "hide",
-                        "wifi",
-                        "3g",
-                        "4g",
-                        "lte",
-                        "lte-a",
-                        "lte+",
-                        "5g",
-                        "5g+",
-                        "5g-uwb",
-                        "5g-uc"
-                      ]
-                    },
-                    "wifiMode": {
-                      "description": "The Wi-Fi state.",
-                      "enum": [
-                        "searching",
-                        "failed",
-                        "active"
-                      ]
-                    },
-                    "wifiBars": {
-                      "description": "Wi-Fi bars.",
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 3
-                    },
-                    "cellularMode": {
-                      "description": "The cellular state.",
-                      "enum": [
-                        "notSupported",
-                        "searching",
-                        "failed",
-                        "active"
-                      ]
-                    },
-                    "cellularBars": {
-                      "description": "Cellular bars.",
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 4
-                    },
-                    "operatorName": {
-                      "description": "The carrier name; \"\" for none.",
-                      "type": "string"
-                    },
-                    "batteryState": {
-                      "description": "The battery state.",
-                      "enum": [
-                        "charging",
-                        "charged",
-                        "discharging"
-                      ]
-                    },
-                    "batteryLevel": {
-                      "description": "The battery level in percent.",
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 100
-                    }
-                  }
-                }
-              }
             }
-          },
-          "if": {
-            "properties": {
-              "platform": {
-                "not": {
-                  "const": "iOS"
-                }
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "settings": {
-                "allOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "passwordAutoFill"
-                      ]
-                    }
-                  },
-                  {
-                    "not": {
-                      "required": [
-                        "statusBar"
-                      ]
-                    }
-                  }
-                ]
-              }
-            }
-          }
+          ]
         },
-        {
-          "title": "Real device",
+        "simulator": {
+          "description": "The simulator by this name, created from model and os the first time. Missing: the simulator named like the model.",
+          "type": "string",
+          "minLength": 1
+        },
+        "settings": {
+          "description": "Simulator settings xct applies before each run; a missing one stays as the simulator has it.",
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "platform",
-            "udid"
-          ],
           "properties": {
-            "platform": {
-              "$ref": "#/$defs/simulatorPlatform"
+            "hardwareKeyboard": {
+              "description": "false: text goes through the on-screen keyboard. With the Mac's keyboard connected iOS shows its shortcut bar instead, and XCUITest can wait a minute at each step while a text field has focus.",
+              "type": "boolean"
             },
-            "udid": {
-              "description": "The device identifier, as `xcrun devicectl list devices` shows it.",
-              "type": "string",
-              "minLength": 1
+            "passwordAutoFill": {
+              "description": "false: iOS never offers to save a password over the app after a sign-in. iOS only.",
+              "type": "boolean"
+            },
+            "statusBar": {
+              "description": "Fixed status bar values, as `xcrun simctl status_bar <udid> override` takes them, so screenshots do not change with the clock, the network or the battery. iOS only.",
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "time": {
+                  "description": "A time like \"9:41\", or an ISO date like \"2026-12-14T05:41:00.000Z\" that also sets the date.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "dataNetwork": {
+                  "description": "The data network icon.",
+                  "enum": [
+                    "hide",
+                    "wifi",
+                    "3g",
+                    "4g",
+                    "lte",
+                    "lte-a",
+                    "lte+",
+                    "5g",
+                    "5g+",
+                    "5g-uwb",
+                    "5g-uc"
+                  ]
+                },
+                "wifiMode": {
+                  "description": "The Wi-Fi state.",
+                  "enum": [
+                    "searching",
+                    "failed",
+                    "active"
+                  ]
+                },
+                "wifiBars": {
+                  "description": "Wi-Fi bars.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                },
+                "cellularMode": {
+                  "description": "The cellular state.",
+                  "enum": [
+                    "notSupported",
+                    "searching",
+                    "failed",
+                    "active"
+                  ]
+                },
+                "cellularBars": {
+                  "description": "Cellular bars.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "operatorName": {
+                  "description": "The carrier name; \"\" for none.",
+                  "type": "string"
+                },
+                "batteryState": {
+                  "description": "The battery state.",
+                  "enum": [
+                    "charging",
+                    "charged",
+                    "discharging"
+                  ]
+                },
+                "batteryLevel": {
+                  "description": "The battery level in percent.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
             }
           }
         }
-      ]
+      },
+      "if": {
+        "properties": {
+          "platform": {
+            "not": {
+              "const": "iOS"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "settings": {
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "passwordAutoFill"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "statusBar"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "description": "A simulator xct finds or creates by model, runtime and name."
+    },
+    "physicalDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "udid"
+      ],
+      "properties": {
+        "platform": {
+          "$ref": "#/$defs/devicePlatform"
+        },
+        "udid": {
+          "description": "The device identifier, as `xcrun devicectl list devices` shows it.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "A physical device paired with this Mac. Bare `xct` never tests on it: name it with `--device`, or add `--physical`."
     },
     "run": {
       "type": "object",
@@ -267,7 +431,7 @@
           "minLength": 1
         },
         "devices": {
-          "description": "Names of `devices` to test on, one after another.",
+          "description": "Devices to test on, one after another: \"mac\" for this Mac, or names of simulators and physical devices.",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,

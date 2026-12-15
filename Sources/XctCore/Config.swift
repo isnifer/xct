@@ -1,6 +1,6 @@
 import Foundation
 
-/// xct.config.json: the devices xct tests on and the runs it makes on them. `schema/xct.config.schema.json` describes the
+/// xct.config.json: the simulators and physical devices xct tests on, besides this Mac, and the runs it makes on them. `schema/xct.config.schema.json` describes the
 /// same shape for editors; `SchemaTests` keeps the two in step.
 public struct XctConfig: Sendable {
   public static let fileName = "xct.config.json"
@@ -10,6 +10,32 @@ public struct XctConfig: Sendable {
   public let runs: [TestRun]
 
   public var directory: URL { file.deletingLastPathComponent() }
+
+  /// The runs to make, each on each of its chosen devices, in the order of the configuration. Named `devices` are
+  /// exactly the devices; without them a run tests on this Mac and its simulators, and on its physical devices only
+  /// with `physical`.
+  public func steps(runs names: [String], devices chosen: [String], physical: Bool) throws -> [(run: TestRun, device: Device)] {
+    if let unknown = names.first(where: { name in !runs.contains { $0.name == name } }) {
+      throw XctError.configuration("no run \"\(unknown)\"; runs: \(runs.map(\.name).joined(separator: ", "))")
+    }
+    if let unknown = chosen.first(where: { devices[$0] == nil }) {
+      throw XctError.configuration("no device \"\(unknown)\"; devices: \(devices.keys.sorted().joined(separator: ", "))")
+    }
+    let steps = runs.filter { names.isEmpty || names.contains($0.name) }.flatMap { run in
+      run.devices.compactMap { devices[$0] }.filter { device in
+        if !chosen.isEmpty { return chosen.contains(device.name) }
+        if case .physical = device.kind { return physical }
+        return true
+      }.map { (run: run, device: $0) }
+    }
+    guard !steps.isEmpty else {
+      throw XctError.configuration(
+        chosen.isEmpty
+          ? "the chosen runs test only on physical devices: name them with --device, or add --physical"
+          : "no chosen run tests on \(chosen.joined(separator: ", "))")
+    }
+    return steps
+  }
 
   /// The nearest xct.config.json in `start` or a directory above it.
   public static func find(from start: URL) -> URL? {
@@ -34,11 +60,12 @@ public struct XctConfig: Sendable {
     }
   }
 
-  static let rootKeys: Set<String> = ["$schema", "devices", "runs"]
-  static let macKeys: Set<String> = ["platform"]
+  static let rootKeys: Set<String> = ["$schema", "simulators", "physicalDevices", "runs"]
   static let simulatorKeys: Set<String> = ["platform", "model", "os", "simulator", "settings"]
-  static let realDeviceKeys: Set<String> = ["platform", "udid"]
+  static let physicalDeviceKeys: Set<String> = ["platform", "udid"]
   static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs"]
+  /// The name of this Mac: every configuration has it without declaring it.
+  public static let mac = Device(name: "mac", platform: .macOS, kind: .mac)
 
   public struct Problems: Error { public let problems: [ConfigProblem] }
 
@@ -52,21 +79,34 @@ public struct XctConfig: Sendable {
     }
     for key in root.keys.sorted() where !rootKeys.contains(key) { problem(key, "is not a key of the configuration") }
 
-    var devices: [String: Device] = [:]
-    if let entries = root["devices"] as? [String: Any], !entries.isEmpty {
-      for (name, entry) in entries.sorted(by: { $0.key < $1.key }) {
-        let path = "devices.\(name)"
-        if !isName(name) { problem(path, nameRule) }
-        if let device = parseDevice(name: name, entry, path: path, problem: problem) { devices[name] = device }
+    var devices: [String: Device] = [mac.name: mac]
+    var declared: Set<String> = [mac.name]
+    for section in ["simulators", "physicalDevices"] {
+      guard let value = root[section] else { continue }
+      guard let entries = value as? [String: Any] else {
+        problem(section, "must be an object of devices by name")
+        continue
       }
-    } else {
-      problem("devices", "needs at least one device, e.g. \"mac\": { \"platform\": \"macOS\" }")
+      for (name, entry) in entries.sorted(by: { $0.key < $1.key }) {
+        let path = "\(section).\(name)"
+        if name == mac.name {
+          problem(path, "\"mac\" is this Mac and needs no entry")
+          continue
+        }
+        if !isName(name) { problem(path, nameRule) }
+        if !declared.insert(name).inserted { problem(path, "\"\(name)\" names a simulator and a physical device") }
+        let device =
+          section == "simulators"
+          ? parseSimulator(name: name, entry, path: path, problem: problem)
+          : parsePhysicalDevice(name: name, entry, path: path, problem: problem)
+        if let device { devices[name] = device }
+      }
     }
 
     var runs: [TestRun] = []
     if let entries = root["runs"] as? [Any], !entries.isEmpty {
       for (index, entry) in entries.enumerated() {
-        if let run = parseRun(entry, path: "runs[\(index)]", devices: root["devices"] as? [String: Any] ?? [:], problem: problem) {
+        if let run = parseRun(entry, path: "runs[\(index)]", devices: declared, problem: problem) {
           if runs.contains(where: { $0.name == run.name }) {
             problem("runs[\(index)].name", "\"\(run.name)\" names another run too")
           }
@@ -93,73 +133,85 @@ public struct XctConfig: Sendable {
     return (1...3).contains(parts.count) && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }
   }
 
-  private static func parseDevice(
-    name: String, _ entry: Any, path: String, problem: (String, String) -> Void
-  ) -> Device? {
+  static let devicePlatforms = Platform.allCases.filter { $0 != .macOS }
+
+  /// The fields every simulator and physical device shares: an object with a platform other than macOS.
+  private static func deviceEntry(
+    _ entry: Any, path: String, allowed: Set<String>, of what: String, problem: (String, String) -> Void
+  ) -> (entry: [String: Any], platform: Platform)? {
     guard let entry = entry as? [String: Any] else {
       problem(path, "must be an object")
       return nil
     }
-    guard let platformName = entry["platform"] as? String else {
-      problem("\(path).platform", "is required: one of \(Platform.allCases.map(\.rawValue).joined(separator: ", "))")
+    let unknown = entry.keys.sorted().filter { !allowed.contains($0) }
+    for key in unknown { problem("\(path).\(key)", "is not a key of \(what)") }
+    let platforms = devicePlatforms.map(\.rawValue).joined(separator: ", ")
+    guard let name = entry["platform"] as? String else {
+      problem("\(path).platform", "is required: one of \(platforms)")
       return nil
     }
-    guard let platform = Platform(rawValue: platformName) else {
-      problem(
-        "\(path).platform",
-        "\"\(platformName)\" is not a platform: use one of \(Platform.allCases.map(\.rawValue).joined(separator: ", "))")
+    guard let platform = Platform(rawValue: name), platform != .macOS else {
+      problem("\(path).platform", "\"\(name)\" is not a platform of \(what): use one of \(platforms)")
       return nil
     }
+    return unknown.isEmpty ? (entry, platform) : nil
+  }
+
+  private static func parseSimulator(
+    name: String, _ value: Any, path: String, problem: (String, String) -> Void
+  ) -> Device? {
+    guard let (entry, platform) = deviceEntry(value, path: path, allowed: simulatorKeys, of: "a simulator", problem: problem)
+    else { return nil }
+    var valid = true
     func string(_ key: String) -> String? {
       guard let value = entry[key] else { return nil }
       guard let text = value as? String, !text.isEmpty else {
         problem("\(path).\(key)", "must be a non-empty string")
+        valid = false
         return nil
       }
       return text
     }
-    func unknownKeys(allowed: Set<String>, of what: String) -> Bool {
-      let unknown = entry.keys.sorted().filter { !allowed.contains($0) }
-      for key in unknown { problem("\(path).\(key)", "is not a key of \(what)") }
-      return !unknown.isEmpty
+    let model = string("model")
+    if entry["model"] == nil {
+      problem("\(path).model", "is required: the device type, e.g. \"iPhone 17 Pro\"")
+      valid = false
     }
-
-    if platform == .macOS {
-      return unknownKeys(allowed: macKeys, of: "a macOS device: it takes only platform")
-        ? nil : Device(name: name, platform: platform, kind: .mac)
+    let os = string("os")
+    if let os, !isVersion(os) {
+      problem("\(path).os", "\"\(os)\" is not a version like \"26.2\" or \"26\"")
+      valid = false
     }
-    switch (entry["model"] != nil, entry["udid"] != nil) {
-    case (true, true):
-      problem(path, "has both model and udid: a simulator takes model, a real device udid")
-      return nil
-    case (false, false):
-      problem(path, "needs model for a simulator, e.g. \"iPhone 17 Pro\", or udid for a real device")
-      return nil
-    case (true, false):
-      if unknownKeys(allowed: simulatorKeys, of: "a simulator") { return nil }
-      let os = string("os")
-      if let os, !isVersion(os) { problem("\(path).os", "\"\(os)\" is not a version like \"26.2\" or \"26\"") }
-      var settings = SimulatorSettings()
-      var settingsValid = true
-      if let value = entry["settings"] {
-        if let parsed = SimulatorSettings.parse(value, platform: platform, path: "\(path).settings", problem: problem) {
-          settings = parsed
-        } else {
-          settingsValid = false
-        }
+    let simulator = string("simulator")
+    var settings = SimulatorSettings()
+    if let value = entry["settings"] {
+      if let parsed = SimulatorSettings.parse(value, platform: platform, path: "\(path).settings", problem: problem) {
+        settings = parsed
+      } else {
+        valid = false
       }
-      guard let model = string("model"), settingsValid else { return nil }
-      return Device(
-        name: name, platform: platform,
-        kind: .simulator(model: model, os: os, simulator: string("simulator"), settings: settings))
-    case (false, true):
-      if unknownKeys(allowed: realDeviceKeys, of: "a real device") { return nil }
-      return string("udid").map { Device(name: name, platform: platform, kind: .realDevice(udid: $0)) }
     }
+    guard valid, let model else { return nil }
+    return Device(
+      name: name, platform: platform, kind: .simulator(model: model, os: os, simulator: simulator, settings: settings))
+  }
+
+  private static func parsePhysicalDevice(
+    name: String, _ value: Any, path: String, problem: (String, String) -> Void
+  ) -> Device? {
+    guard
+      let (entry, platform) = deviceEntry(
+        value, path: path, allowed: physicalDeviceKeys, of: "a physical device", problem: problem)
+    else { return nil }
+    guard let udid = entry["udid"] as? String, !udid.isEmpty else {
+      problem("\(path).udid", "is required: the identifier `xcrun devicectl list devices` shows")
+      return nil
+    }
+    return Device(name: name, platform: platform, kind: .physical(udid: udid))
   }
 
   private static func parseRun(
-    _ entry: Any, path: String, devices: [String: Any], problem: (String, String) -> Void
+    _ entry: Any, path: String, devices: Set<String>, problem: (String, String) -> Void
   ) -> TestRun? {
     guard let entry = entry as? [String: Any] else {
       problem(path, "must be an object")
@@ -201,14 +253,14 @@ public struct XctConfig: Sendable {
     if let list = entry["devices"] as? [String], !list.isEmpty {
       runDevices = list
       for (index, device) in list.enumerated() {
-        if devices[device] == nil {
-          fail("devices[\(index)]", "\"\(device)\" is not in devices: \(devices.keys.sorted().joined(separator: ", "))")
+        if !devices.contains(device) {
+          fail("devices[\(index)]", "\"\(device)\" is not mac, a simulator or a physical device: \(devices.sorted().joined(separator: ", "))")
         } else if list[..<index].contains(device) {
           fail("devices[\(index)]", "\"\(device)\" is listed twice")
         }
       }
     } else {
-      fail("devices", "needs at least one name of devices: \(devices.keys.sorted().joined(separator: ", "))")
+      fail("devices", "needs at least one of \(devices.sorted().joined(separator: ", "))")
     }
 
     var arguments: [String] = []
@@ -238,7 +290,7 @@ public struct Device: Equatable, Sendable {
   public enum Kind: Equatable, Sendable {
     case mac
     case simulator(model: String, os: String?, simulator: String?, settings: SimulatorSettings)
-    case realDevice(udid: String)
+    case physical(udid: String)
   }
 
   public let name: String

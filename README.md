@@ -34,14 +34,14 @@ mise run install    # builds a release xct into ~/.local/bin
 
 ## Configure
 
-`xct.config.json` at the root of the project names every device the tests run on and the runs xct makes on them. The
-schema gives editors completion and checks; `xct doctor` checks the file and this Mac.
+`xct.config.json` at the root of the project names the simulators and physical devices the tests run on, besides this
+Mac, and the runs xct makes on them. The schema gives editors completion and checks; `xct doctor` checks the file and
+this Mac.
 
 ```json
 {
   "$schema": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
-  "devices": {
-    "mac": { "platform": "macOS" },
+  "simulators": {
     "iphone": { "platform": "iOS", "model": "iPhone 17 Pro", "os": "26.2" },
     "ipad": {
       "platform": "iOS",
@@ -49,31 +49,36 @@ schema gives editors completion and checks; `xct doctor` checks the file and thi
       "simulator": "App iPad",
       "settings": { "hardwareKeyboard": false, "passwordAutoFill": false }
     },
+    "apple-tv": { "platform": "tvOS", "model": "Apple TV 4K (3rd generation)" }
+  },
+  "physicalDevices": {
     "living-room": { "platform": "tvOS", "udid": "00008110-0000000000000000" }
   },
   "runs": [
     { "name": "packages", "package": "Packages", "devices": ["mac"] },
     { "name": "ui", "project": "App.xcodeproj", "scheme": "AppUITests", "devices": ["iphone", "ipad"] },
-    { "name": "tv", "project": "App.xcodeproj", "scheme": "TVUITests", "devices": ["living-room"] }
+    { "name": "tv", "project": "App.xcodeproj", "scheme": "TVUITests", "devices": ["apple-tv", "living-room"] }
   ]
 }
 ```
 
-A device is one of three:
+A run tests on three kinds of devices:
 
-- This Mac: `{ "platform": "macOS" }`.
-- A simulator: `platform` (`iOS`, `tvOS`, `watchOS`, `visionOS`) and `model`, the device type as
+- `mac`: this Mac. It needs no entry.
+- A simulator, under `simulators`: `platform` (`iOS`, `tvOS`, `watchOS`, `visionOS`) and `model`, the device type as
   `xcrun simctl list devicetypes` names it. `os` picks the runtime (`"26"` or `"26.2"`, default the newest installed
-  one that has the model). xct uses the simulator named `simulator`, or the one named like the model, and creates it
-  the first time; simulators with other names are never touched. It shuts down the simulators it booted when it ends.
-  `settings` are applied before each run:
+  one that has the model). The schema suggests the models and versions of the newest Xcode at xct's release; `xct
+  doctor` checks them against this Mac. xct uses the simulator named `simulator`, or the one named like the model, and
+  creates it the first time; simulators with other names are never touched. It shuts down the simulators it booted
+  when it ends. `settings` are applied before each run:
   - `hardwareKeyboard: false` types through the on-screen keyboard. With the Mac's keyboard connected iOS shows its
     shortcut bar instead, and XCUITest can wait a minute at each step while a text field has focus.
   - `passwordAutoFill: false` (iOS) stops iOS offering to save a password over the app after a sign-in.
   - `statusBar` (iOS) fixes the status bar, as `xcrun simctl status_bar <udid> override` does, under the same names:
     `time`, `dataNetwork`, `wifiMode`, `wifiBars`, `cellularMode`, `cellularBars`, `operatorName`, `batteryState`,
     `batteryLevel`. Screenshots then do not change with the clock, the network or the battery.
-- A real device: `platform` and `udid`, as `xcrun devicectl list devices` shows it.
+- A physical device, under `physicalDevices`: `platform` and `udid`, as `xcrun devicectl list devices` shows it. Bare
+  `xct` never tests on one, since someone may be using it: name it with `--device`, or add `--physical`.
 
 A run builds one scheme and tests it on each of its `devices` in turn:
 
@@ -87,8 +92,9 @@ Names of devices and runs are lower case letters, digits and dashes.
 ## Run
 
 ```sh
-xct                               # every run on each of its devices
-xct --run ui --device ipad        # some runs, some devices; repeat the options for more
+xct                               # every run on this Mac and its simulators
+xct --run ui --device ipad        # some runs, some devices, physical ones included; repeat for more
+xct --run tv --physical           # also on the physical devices of the chosen runs
 xct Login Checkout/testPays       # only tests whose Target/Suite/test() contains one of these
 xct --bail                        # stop at the first failed test
 xct --reporter verbose            # a line per test instead of per suite

@@ -85,8 +85,9 @@ public struct Destination: Sendable {
     switch device.kind {
     case .mac:
       return Destination(argument: "platform=macOS", label: "\(device.name) · macOS", simulatorToShutDown: nil)
-    case .realDevice(let udid):
-      return Destination(argument: "id=\(udid)", label: "\(device.name) · \(device.platform.rawValue) device", simulatorToShutDown: nil)
+    case .physical(let udid):
+      return Destination(
+        argument: "id=\(udid)", label: "\(device.name) · physical \(device.platform.rawValue) device", simulatorToShutDown: nil)
     case .simulator(let model, let os, let simulator, let settings):
       switch try SimulatorCatalog.load().choose(platform: device.platform, model: model, os: os, simulator: simulator) {
       case .existing(let udid, let name, let runtime, let booted):

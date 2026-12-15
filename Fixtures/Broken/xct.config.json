@@ -1,8 +1,5 @@
 {
   "$schema": "../../schema/xct.config.schema.json",
-  "devices": {
-    "mac": { "platform": "macOS" }
-  },
   "runs": [
     { "name": "broken", "devices": ["mac"] }
   ]

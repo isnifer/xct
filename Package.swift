@@ -12,6 +12,7 @@ let package = Package(
       dependencies: ["XctCore", .product(name: "ArgumentParser", package: "swift-argument-parser")]
     ),
     .target(name: "XctCore"),
+    .executableTarget(name: "xct-schema"),
     .testTarget(name: "XctCoreTests", dependencies: ["XctCore"], resources: [.copy("Resources")]),
   ]
 )

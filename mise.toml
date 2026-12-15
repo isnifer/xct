@@ -15,3 +15,7 @@ run = ['swift build', 'XCT_BINARY="$(swift build --show-bin-path)/xct" swift tes
 [tasks.install]
 description = "Build a release xct and copy it to ~/.local/bin"
 run = ['swift build -c release', 'install -d ~/.local/bin', 'install "$(swift build -c release --show-bin-path)/xct" ~/.local/bin/xct']
+
+[tasks."schema:suggestions"]
+description = "Fill the known simulator models and runtime versions of the schema from this Mac's Xcode, before a release"
+run = "swift run xct-schema"

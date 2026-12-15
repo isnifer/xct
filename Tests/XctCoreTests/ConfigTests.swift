@@ -15,15 +15,16 @@ private func problems(_ json: String) -> [String] {
 }
 
 @Suite struct XctConfigTests {
-  @Test func devicesAndRunsReadAsTyped() throws {
+  @Test func simulatorsPhysicalDevicesAndRunsReadAsTyped() throws {
     let config = try parse(
       """
       {
         "$schema": "https://example.com/schema.json",
-        "devices": {
-          "mac": { "platform": "macOS" },
+        "simulators": {
           "ipad": { "platform": "iOS", "model": "iPad Pro 11-inch (M4)", "os": "26.2", "simulator": "Team iPad",
-                    "settings": { "hardwareKeyboard": false, "passwordAutoFill": false } },
+                    "settings": { "hardwareKeyboard": false, "passwordAutoFill": false } }
+        },
+        "physicalDevices": {
           "living-room": { "platform": "tvOS", "udid": "00008110-0001" }
         },
         "runs": [
@@ -39,10 +40,11 @@ private func problems(_ json: String) -> [String] {
       config.devices == [
         "mac": Device(name: "mac", platform: .macOS, kind: .mac),
         "ipad": Device(
-          name: "ipad", platform: .iOS, kind: .simulator(
+          name: "ipad", platform: .iOS,
+          kind: .simulator(
             model: "iPad Pro 11-inch (M4)", os: "26.2", simulator: "Team iPad",
             settings: SimulatorSettings(hardwareKeyboard: false, passwordAutoFill: false))),
-        "living-room": Device(name: "living-room", platform: .tvOS, kind: .realDevice(udid: "00008110-0001")),
+        "living-room": Device(name: "living-room", platform: .tvOS, kind: .physical(udid: "00008110-0001")),
       ])
     #expect(
       config.runs == [
@@ -58,16 +60,22 @@ private func problems(_ json: String) -> [String] {
       problems(
         """
         {
-          "devices": {
-            "Mac": { "platform": "macos" },
-            "both": { "platform": "iOS", "model": "x", "udid": "y" },
+          "simulators": {
+            "Pad": { "platform": "iOS", "model": "iPad" },
+            "mac": { "platform": "iOS", "model": "x" },
             "none": { "platform": "iOS" },
-            "mac": { "platform": "macOS", "model": "x" },
+            "desk": { "platform": "macOS", "model": "x" },
             "sim": { "platform": "iOS", "model": "iPhone", "color": "red" },
-            "old": { "platform": "iOS", "model": "iPhone", "os": "latest" }
+            "old": { "platform": "iOS", "model": "iPhone", "os": "latest" },
+            "tv": { "platform": "tvOS", "model": "Apple TV" }
+          },
+          "physicalDevices": {
+            "tv": { "platform": "tvOS", "udid": "1" },
+            "phone": { "platform": "iOS", "model": "iPhone" },
+            "nameless": { "platform": "iOS" }
           },
           "runs": [
-            { "name": "Unit", "project": "A.xcodeproj", "package": "p", "devices": ["mac", "phone", "mac"] },
+            { "name": "Unit", "project": "A.xcodeproj", "package": "p", "devices": ["mac", "watch", "mac"] },
             { "name": "ws", "workspace": "A.xcodeproj", "devices": [] },
             { "name": "ws", "devices": ["mac"], "xcodebuildArgs": "A=1" }
           ],
@@ -75,19 +83,21 @@ private func problems(_ json: String) -> [String] {
         }
         """) == [
           "extra is not a key of the configuration",
-          "devices.Mac must be lower case letters, digits and dashes, starting with a letter or a digit",
-          "devices.Mac.platform \"macos\" is not a platform: use one of macOS, iOS, tvOS, watchOS, visionOS",
-          "devices.both has both model and udid: a simulator takes model, a real device udid",
-          "devices.mac.model is not a key of a macOS device: it takes only platform",
-          "devices.none needs model for a simulator, e.g. \"iPhone 17 Pro\", or udid for a real device",
-          "devices.old.os \"latest\" is not a version like \"26.2\" or \"26\"",
-          "devices.sim.color is not a key of a simulator",
+          "simulators.Pad must be lower case letters, digits and dashes, starting with a letter or a digit",
+          "simulators.desk.platform \"macOS\" is not a platform of a simulator: use one of iOS, tvOS, watchOS, visionOS",
+          "simulators.mac \"mac\" is this Mac and needs no entry",
+          "simulators.none.model is required: the device type, e.g. \"iPhone 17 Pro\"",
+          "simulators.old.os \"latest\" is not a version like \"26.2\" or \"26\"",
+          "simulators.sim.color is not a key of a simulator",
+          "physicalDevices.nameless.udid is required: the identifier `xcrun devicectl list devices` shows",
+          "physicalDevices.phone.model is not a key of a physical device",
+          "physicalDevices.tv \"tv\" names a simulator and a physical device",
           "runs[0].name must be lower case letters, digits and dashes, starting with a letter or a digit",
           "runs[0] takes one of project, workspace and package, not project and package",
-          "runs[0].devices[1] \"phone\" is not in devices: Mac, both, mac, none, old, sim",
+          "runs[0].devices[1] \"watch\" is not mac, a simulator or a physical device: Pad, desk, mac, nameless, none, old, phone, sim, tv",
           "runs[0].devices[2] \"mac\" is listed twice",
           "runs[1].workspace \"A.xcodeproj\" is not an .xcworkspace",
-          "runs[1].devices needs at least one name of devices: Mac, both, mac, none, old, sim",
+          "runs[1].devices needs at least one of Pad, desk, mac, nameless, none, old, phone, sim, tv",
           "runs[2].xcodebuildArgs must be an array of strings",
         ])
   }
@@ -97,7 +107,7 @@ private func problems(_ json: String) -> [String] {
       problems(
         """
         {
-          "devices": {
+          "simulators": {
             "tv": { "platform": "tvOS", "model": "Apple TV", "settings": { "passwordAutoFill": false } },
             "phone": { "platform": "iOS", "model": "iPhone", "settings": { "hardwareKeyboard": 0, "keyboard": false } },
             "pad": { "platform": "iOS", "model": "iPad", "settings": [] }
@@ -105,10 +115,10 @@ private func problems(_ json: String) -> [String] {
           "runs": [{ "name": "ui", "devices": ["tv"] }]
         }
         """) == [
-          "devices.pad.settings must be an object",
-          "devices.phone.settings.keyboard is not a simulator setting: use hardwareKeyboard, passwordAutoFill, statusBar",
-          "devices.phone.settings.hardwareKeyboard must be true or false",
-          "devices.tv.settings.passwordAutoFill exists only on iOS",
+          "simulators.pad.settings must be an object",
+          "simulators.phone.settings.keyboard is not a simulator setting: use hardwareKeyboard, passwordAutoFill, statusBar",
+          "simulators.phone.settings.hardwareKeyboard must be true or false",
+          "simulators.tv.settings.passwordAutoFill exists only on iOS",
         ])
   }
 
@@ -116,7 +126,7 @@ private func problems(_ json: String) -> [String] {
     let config = try parse(
       """
       {
-        "devices": {
+        "simulators": {
           "phone": { "platform": "iOS", "model": "iPhone", "settings": { "statusBar": {
             "time": "2026-12-14T05:41:00.000Z", "dataNetwork": "wifi", "wifiMode": "active", "wifiBars": 3,
             "batteryState": "charged", "batteryLevel": 100 } } }
@@ -138,7 +148,7 @@ private func problems(_ json: String) -> [String] {
       problems(
         """
         {
-          "devices": {
+          "simulators": {
             "phone": { "platform": "iOS", "model": "iPhone", "settings": { "statusBar": {
               "dataNetwork": "6g", "wifiBars": 4, "batteryLevel": 50.5, "cellularBars": true, "clock": "9:41" } } },
             "pad": { "platform": "iOS", "model": "iPad", "settings": { "statusBar": {} } },
@@ -147,30 +157,27 @@ private func problems(_ json: String) -> [String] {
           "runs": [{ "name": "ui", "devices": ["phone", "pad", "tv"] }]
         }
         """) == [
-          "devices.pad.settings.statusBar must be an object with at least one override",
-          "devices.phone.settings.statusBar.clock is not a status bar override: use batteryLevel, batteryState, cellularBars, cellularMode, dataNetwork, operatorName, time, wifiBars, wifiMode",
-          "devices.phone.settings.statusBar.dataNetwork \"6g\" is not one of hide, wifi, 3g, 4g, lte, lte-a, lte+, 5g, 5g+, 5g-uwb, 5g-uc",
-          "devices.phone.settings.statusBar.wifiBars must be a whole number from 0 to 3",
-          "devices.phone.settings.statusBar.cellularBars must be a whole number from 0 to 4",
-          "devices.phone.settings.statusBar.batteryLevel must be a whole number from 0 to 100",
-          "devices.tv.settings.statusBar exists only on iOS",
+          "simulators.pad.settings.statusBar must be an object with at least one override",
+          "simulators.phone.settings.statusBar.clock is not a status bar override: use batteryLevel, batteryState, cellularBars, cellularMode, dataNetwork, operatorName, time, wifiBars, wifiMode",
+          "simulators.phone.settings.statusBar.dataNetwork \"6g\" is not one of hide, wifi, 3g, 4g, lte, lte-a, lte+, 5g, 5g+, 5g-uwb, 5g-uc",
+          "simulators.phone.settings.statusBar.wifiBars must be a whole number from 0 to 3",
+          "simulators.phone.settings.statusBar.cellularBars must be a whole number from 0 to 4",
+          "simulators.phone.settings.statusBar.batteryLevel must be a whole number from 0 to 100",
+          "simulators.tv.settings.statusBar exists only on iOS",
         ])
   }
 
-  @Test func devicesAndRunsAreRequired() {
-    #expect(
-      problems("{}") == [
-        "devices needs at least one device, e.g. \"mac\": { \"platform\": \"macOS\" }",
-        "runs needs at least one run, e.g. { \"name\": \"tests\", \"devices\": [\"mac\"] }",
-      ])
+  @Test func runsAreRequiredAndMacNeedsNoEntry() throws {
+    #expect(problems("{}") == ["runs needs at least one run, e.g. { \"name\": \"tests\", \"devices\": [\"mac\"] }"])
     #expect(problems("[]") == ["is not a JSON object"])
+    let config = try parse(#"{"runs": [{"name": "unit", "devices": ["mac"]}]}"#).get()
+    #expect(config.devices == ["mac": XctConfig.mac])
   }
 
   @Test func twoRunsCannotShareAName() {
     #expect(
-      problems(
-        #"{"devices": {"mac": {"platform": "macOS"}}, "runs": [{"name": "a", "devices": ["mac"]}, {"name": "a", "devices": ["mac"]}]}"#
-      ) == ["runs[1].name \"a\" names another run too"])
+      problems(#"{"runs": [{"name": "a", "devices": ["mac"]}, {"name": "a", "devices": ["mac"]}]}"#)
+        == ["runs[1].name \"a\" names another run too"])
   }
 
   @Test(arguments: ["a", "ipad-pro-2", "9"]) func namesAreCommandLineFriendly(name: String) {
@@ -184,6 +191,55 @@ private func problems(_ json: String) -> [String] {
   @Test func versionsHaveOneToThreeNumbers() {
     #expect(["26", "26.2", "18.3.1"].allSatisfy(XctConfig.isVersion))
     #expect(!["", "26.", "latest", "1.2.3.4", "２６"].contains(where: XctConfig.isVersion))
+  }
+}
+
+@Suite struct StepTests {
+  let config = try! parse(
+    """
+    {
+      "simulators": { "ipad": { "platform": "iOS", "model": "iPad" }, "tv": { "platform": "tvOS", "model": "Apple TV" } },
+      "physicalDevices": { "living-room": { "platform": "tvOS", "udid": "1" } },
+      "runs": [
+        { "name": "unit", "devices": ["mac", "ipad"] },
+        { "name": "tv", "devices": ["tv", "living-room"] },
+        { "name": "device", "devices": ["living-room"] }
+      ]
+    }
+    """
+  ).get()
+
+  func names(_ steps: [(run: TestRun, device: Device)]) -> [String] { steps.map { "\($0.run.name) · \($0.device.name)" } }
+
+  @Test func bareXctNeverTestsOnAPhysicalDevice() throws {
+    #expect(names(try config.steps(runs: [], devices: [], physical: false)) == ["unit · mac", "unit · ipad", "tv · tv"])
+  }
+
+  @Test func physicalAddsThePhysicalDevicesOfTheChosenRuns() throws {
+    #expect(
+      names(try config.steps(runs: ["tv"], devices: [], physical: true)) == ["tv · tv", "tv · living-room"])
+  }
+
+  @Test func aNamedDeviceIsExactlyTheDevice() throws {
+    #expect(
+      names(try config.steps(runs: [], devices: ["living-room"], physical: false))
+        == ["tv · living-room", "device · living-room"])
+  }
+
+  @Test func aRunOnlyOnPhysicalDevicesSaysHowToReachThem() {
+    #expect(
+      throws: XctError.configuration(
+        "the chosen runs test only on physical devices: name them with --device, or add --physical")
+    ) { try config.steps(runs: ["device"], devices: [], physical: false) }
+  }
+
+  @Test func unknownNamesAreRefusedWithTheKnownOnes() {
+    #expect(throws: XctError.configuration("no run \"ui\"; runs: unit, tv, device")) {
+      try config.steps(runs: ["ui"], devices: [], physical: false)
+    }
+    #expect(throws: XctError.configuration("no device \"phone\"; devices: ipad, living-room, mac, tv")) {
+      try config.steps(runs: [], devices: ["phone"], physical: false)
+    }
   }
 }
 
@@ -205,15 +261,13 @@ private func problems(_ json: String) -> [String] {
     #expect(keys(schema) == XctConfig.rootKeys)
   }
 
-  @Test func eachKindOfDeviceHasTheSameKeys() {
-    let kinds = ((definitions["device"] as? [String: Any])?["oneOf"] as? [Any]) ?? []
-    #expect(Set(kinds.map(keys)) == [XctConfig.macKeys, XctConfig.simulatorKeys, XctConfig.realDeviceKeys])
+  @Test func simulatorsAndPhysicalDevicesHaveTheSameKeys() {
+    #expect(keys(definitions["simulator"]) == XctConfig.simulatorKeys)
+    #expect(keys(definitions["physicalDevice"]) == XctConfig.physicalDeviceKeys)
   }
 
   @Test func simulatorSettingsAreTheSame() {
-    let kinds = ((definitions["device"] as? [String: Any])?["oneOf"] as? [[String: Any]]) ?? []
-    let simulator = kinds.first { ($0["required"] as? [String])?.contains("model") == true }
-    let settings = (simulator?["properties"] as? [String: Any])?["settings"]
+    let settings = (definitions["simulator"] as? [String: Any]).flatMap { ($0["properties"] as? [String: Any])?["settings"] }
     #expect(keys(settings) == SimulatorSettings.keys)
     let statusBar = (settings as? [String: Any]).flatMap { ($0["properties"] as? [String: Any])?["statusBar"] }
     #expect(keys(statusBar) == SimulatorSettings.StatusBar.keys)
@@ -227,13 +281,28 @@ private func problems(_ json: String) -> [String] {
     }
   }
 
+  /// The known models and versions are suggestions `mise run schema:suggestions` fills from Xcode.
+  @Test func suggestionsAreSortedUniqueAndValid() throws {
+    let properties = (definitions["simulator"] as? [String: Any])?["properties"] as? [String: Any]
+    func suggestions(_ key: String) -> [String] {
+      (((properties?[key] as? [String: Any])?["anyOf"] as? [[String: Any]])?.first?["enum"] as? [String]) ?? []
+    }
+    let models = suggestions("model")
+    #expect(!models.isEmpty)
+    #expect(models == Set(models).sorted())
+    let versions = suggestions("os")
+    #expect(!versions.isEmpty)
+    #expect(versions == Set(versions).sorted { $0.compare($1, options: .numeric) == .orderedAscending })
+    #expect(versions.allSatisfy(XctConfig.isVersion))
+  }
+
   @Test func aRunHasTheSameKeys() {
     #expect(keys(definitions["run"]) == XctConfig.runKeys)
   }
 
   @Test func platformsAreTheSame() {
-    let simulated = ((definitions["simulatorPlatform"] as? [String: Any])?["enum"] as? [String]) ?? []
-    #expect(Set(simulated + ["macOS"]) == Set(Platform.allCases.map(\.rawValue)))
+    let platforms = (definitions["devicePlatform"] as? [String: Any])?["enum"] as? [String] ?? []
+    #expect(platforms == XctConfig.devicePlatforms.map(\.rawValue))
   }
 }
 

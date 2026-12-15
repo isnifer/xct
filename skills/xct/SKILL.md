@@ -19,16 +19,17 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
      `xcodebuild -showBuildSettings -scheme <scheme> [-project …]`.
 3. Find the devices this Mac has:
    - Simulator models and runtimes: `xcrun simctl list devicetypes` and `xcrun simctl list runtimes`.
-   - Real devices: `xcrun devicectl list devices` (the identifier column is the udid).
-   Ask the user which devices the tests must run on when the project does not say; never guess a real device.
+   - Physical devices: `xcrun devicectl list devices` (the identifier column is the udid).
+   Ask the user which devices the tests must run on when the project does not say; never guess a physical device.
 4. Write `xct.config.json` at the project root:
 
    ```json
    {
      "$schema": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
-     "devices": {
-       "mac": { "platform": "macOS" },
-       "iphone": { "platform": "iOS", "model": "iPhone 17 Pro", "os": "26.2" },
+     "simulators": {
+       "iphone": { "platform": "iOS", "model": "iPhone 17 Pro", "os": "26.2" }
+     },
+     "physicalDevices": {
        "apple-tv": { "platform": "tvOS", "udid": "<udid>" }
      },
      "runs": [
@@ -38,8 +39,8 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
    }
    ```
 
-   - A device is `{ "platform": "macOS" }`, a simulator (`platform`, `model`, optional `os` and `simulator` name), or
-     a real device (`platform`, `udid`). `model` is the exact device type name from `simctl list devicetypes`.
+   - `mac` is this Mac and needs no entry. A simulator has `platform`, `model` (the exact device type name from
+     `simctl list devicetypes`), optional `os` and `simulator` name. A physical device has `platform` and `udid`.
    - Give a simulator its own `simulator` name when another tool or project uses simulators of the same model: xct
      then never shares one.
    - For UI tests that type text, set `"settings": { "hardwareKeyboard": false }` on the simulator, and on iOS also
@@ -49,11 +50,13 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
      an optional `scheme` and optional `xcodebuildArgs`.
    - Names are lower case letters, digits and dashes. The schema rejects any other key.
 5. Run `xct doctor` and fix every `×` line until it prints `ready`. A `!` line is a warning: a device no run uses, a
-   real device that is paired but not connected.
+   physical device that is paired but not connected.
 
 ## Run tests
 
-- `xct` runs every run on each of its devices. Narrow it with `--run <name>` and `--device <name>` (repeatable).
+- `xct` runs every run on this Mac and its simulators. Narrow it with `--run <name>` and `--device <name>`
+  (repeatable). Physical devices only when named with `--device` or with `--physical`: never test on one the user did
+  not ask for.
 - `xct <text>…` runs only tests whose `Target/Suite/test()` contains one of the texts. `xct list [text…]` prints the
   identifiers.
 - `xct --bail` stops at the first failure; `xct watch` reruns on file changes (interactive use only, it never exits).
