@@ -19,6 +19,8 @@ enum Xcodebuild {
     let arguments: [String]
     let directory: URL
     let log: URL
+    /// Variables for the test runner; xcodebuild hands `TEST_RUNNER_<name>` to the tests as `<name>`.
+    var testEnvironment: [String: String] = [:]
   }
 
   /// Runs xcodebuild with its whole output in the log, feeding the live result stream to `onEvent`; `onEvent` returns
@@ -42,6 +44,8 @@ enum Xcodebuild {
     process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
     process.arguments = arguments
     process.currentDirectoryURL = invocation.directory
+    process.environment = ProcessInfo.processInfo.environment.merging(
+      invocation.testEnvironment.map { ("TEST_RUNNER_\($0.key)", $0.value) }, uniquingKeysWith: { $1 })
     process.standardOutput = log
     process.standardError = log
     process.standardInput = FileHandle.nullDevice

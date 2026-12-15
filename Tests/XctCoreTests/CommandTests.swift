@@ -16,13 +16,13 @@ struct CommandTests {
     let output: String
   }
 
-  func xct(_ arguments: [String], in fixture: String, environment: [String: String] = [:]) throws -> Result {
+  func xct(_ arguments: [String], in fixture: String) throws -> Result {
     let binary = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCT_BINARY"]))
     let process = Process()
     process.executableURL = binary
     process.arguments = arguments
     process.currentDirectoryURL = Self.package.appending(path: "Fixtures/\(fixture)")
-    process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }.filter {
+    process.environment = ProcessInfo.processInfo.environment.filter {
       $0.key != "FORCE_COLOR"
     }
     let pipe = Pipe()
@@ -36,7 +36,7 @@ struct CommandTests {
   // Totals differ between Xcode versions (parameterized tests count per argument on some), so tests check lines that
   // do not depend on them.
   @Test func passingTestsExitWithZero() throws {
-    let result = try xct([], in: "Sample")
+    let result = try xct(["--run", "sample"], in: "Sample")
     #expect(result.status == 0)
     #expect(result.output.contains(" ✓ SampleTests/ArithmeticTests (4 tests)"))
     #expect(result.output.contains(" passed | 2 skipped ("))
@@ -44,7 +44,7 @@ struct CommandTests {
   }
 
   @Test func failingTestsExitWithOneAndShowWhere() throws {
-    let result = try xct([], in: "Sample", environment: ["TEST_RUNNER_SAMPLE_FAIL": "1"])
+    let result = try xct(["--run", "failing"], in: "Sample")
     #expect(result.status == 1)
     #expect(result.output.contains("FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()"))
     if try ResultBundle.hasSourceLocations(ResultBundle.schemaVersion()) {
@@ -55,15 +55,15 @@ struct CommandTests {
   }
 
   @Test func aFilterRunsOnlyMatchingTests() throws {
-    let result = try xct(["Nested", "--reporter", "verbose"], in: "Sample")
+    let result = try xct(["--run", "sample", "Nested", "--reporter", "verbose"], in: "Sample")
     #expect(result.status == 0)
     #expect(result.output.contains(" ✓ SampleTests/Addition/Nested/addsNegative()"))
     #expect(result.output.contains(" Tests     1 passed (1)"))
   }
 
   @Test func noMatchingTestExitsWithOneUnlessAllowed() throws {
-    #expect(try xct(["NoSuchTest"], in: "Sample").status == 1)
-    #expect(try xct(["NoSuchTest", "--pass-with-no-tests"], in: "Sample").status == 0)
+    #expect(try xct(["--run", "sample", "NoSuchTest"], in: "Sample").status == 1)
+    #expect(try xct(["--run", "sample", "NoSuchTest", "--pass-with-no-tests"], in: "Sample").status == 0)
   }
 
   @Test func aBrokenBuildExitsWithTwoAndShowsTheError() throws {
@@ -75,7 +75,7 @@ struct CommandTests {
   }
 
   @Test func theJSONReportIsTheWholeStandardOutput() throws {
-    let result = try xct(["--reporter", "json"], in: "Sample", environment: ["TEST_RUNNER_SAMPLE_FAIL": "1"])
+    let result = try xct(["--run", "failing", "--reporter", "json"], in: "Sample")
     #expect(result.status == 1)
     let document = try #require(
       try JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any])
@@ -90,19 +90,19 @@ struct CommandTests {
   }
 
   @Test func listPrintsIdentifiersOnly() throws {
-    let result = try xct(["list", "Nested"], in: "Sample")
+    let result = try xct(["list", "--run", "sample", "Nested"], in: "Sample")
     #expect(result.status == 0)
     #expect(result.output == "SampleTests/Addition/Nested/addsNegative()\n")
   }
 
   @Test func argumentsAfterTheSeparatorGoToXcodebuild() throws {
-    let result = try xct(["--", "-only-testing:SampleTests/Addition/addsZero()"], in: "Sample")
+    let result = try xct(["--run", "sample", "--", "-only-testing:SampleTests/Addition/addsZero()"], in: "Sample")
     #expect(result.status == 0)
     #expect(result.output.contains(" Tests     1 passed (1)"))
   }
 
   @Test func anUnknownDeviceIsAConfigurationError() throws {
-    #expect(try xct(["--device", "android"], in: "Sample").status == 78)
+    #expect(try xct(["--run", "sample", "--device", "android"], in: "Sample").status == 78)
   }
 
   @Test func doctorPassesAConfigurationThatFitsThisMac() throws {

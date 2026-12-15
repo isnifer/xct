@@ -60,6 +60,15 @@ public struct SimulatorSettings: Equatable, Sendable {
       "batteryState": ["charging", "charged", "discharging"],
     ]
     static let ranges: [String: ClosedRange<Int>] = ["wifiBars": 0...3, "cellularBars": 0...4, "batteryLevel": 0...100]
+    /// simctl shows any text verbatim, but a string that starts as a date must be an ISO 8601 date and time with
+    /// fractions of a second: it refuses "2026-12-14T05:41:00Z" and "2026-12-14" (checked with Xcode 27.2).
+    static func isTime(_ text: String) -> Bool {
+      guard text.wholeMatch(of: /\d{4}-.*/) != nil else { return true }
+      let format = ISO8601DateFormatter()
+      format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      return format.date(from: text) != nil
+    }
+
     static let keys: Set<String> = Set(choices.keys).union(ranges.keys).union(["time", "operatorName"])
   }
 
@@ -101,6 +110,12 @@ public struct SimulatorSettings: Equatable, Sendable {
           guard let value = bar[key] else { return nil }
           guard let text = value as? String else {
             fail("\(barPath).\(key)", "must be a string")
+            return nil
+          }
+          if key == "time", !StatusBar.isTime(text) {
+            fail(
+              "\(barPath).time",
+              "\"\(text)\" is a date simctl refuses: write it with fractions of a second, e.g. \"2026-12-14T05:41:00.000Z\", or text such as \"9:41\"")
             return nil
           }
           if let choices = StatusBar.choices[key], !choices.contains(text) {

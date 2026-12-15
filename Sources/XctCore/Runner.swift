@@ -58,7 +58,7 @@ public final class Runner {
     let status = try Xcodebuild.run(
       .init(
         arguments: ["test-without-building"] + setup.arguments + onlyTesting + ["-resultBundlePath", bundle.path],
-        directory: setup.directory, log: log),
+        directory: setup.directory, log: log, testEnvironment: run.testEnvironment),
       stream: setup.artifacts.appending(path: "test-stream.json"), warn: reporter.warn
     ) { event in
       switch event {
@@ -128,13 +128,13 @@ public final class Runner {
   private func prepare(_ run: TestRun, _ device: Device) throws -> Setup {
     let (container, directory) = Schemes.location(of: run, in: root)
     let scheme = try run.scheme ?? Schemes.detect(container: container, directory: directory)
+    let artifacts = Self.artifactsDirectory(root: root, run: "\(run.name)-\(device.name)")
+    try? FileManager.default.removeItem(at: artifacts)
+    try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
     let destination = try Destination.resolve(device)
     if let udid = destination.simulatorToShutDown, !simulatorsToShutDown.contains(udid) {
       simulatorsToShutDown.append(udid)
     }
-    let artifacts = Self.artifactsDirectory(root: root, run: "\(run.name)-\(device.name)")
-    try? FileManager.default.removeItem(at: artifacts)
-    try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
     return Setup(
       scheme: scheme, destination: destination, directory: directory,
       arguments: container + ["-scheme", scheme, "-destination", destination.argument] + run.xcodebuildArgs

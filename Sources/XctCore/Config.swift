@@ -63,7 +63,7 @@ public struct XctConfig: Sendable {
   static let rootKeys: Set<String> = ["$schema", "macs", "simulators", "physicalDevices", "runs"]
   static let simulatorKeys: Set<String> = ["platform", "model", "os", "simulator", "settings"]
   static let physicalDeviceKeys: Set<String> = ["platform", "udid"]
-  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs"]
+  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment"]
 
   public struct Problems: Error { public let problems: [ConfigProblem] }
 
@@ -274,9 +274,22 @@ public struct XctConfig: Sendable {
       if let list = value as? [String] { arguments = list } else { fail("xcodebuildArgs", "must be an array of strings") }
     }
 
+    var environment: [String: String] = [:]
+    if let value = entry["testEnvironment"] {
+      if let variables = value as? [String: String] {
+        for key in variables.keys.sorted() where key.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) == nil {
+          fail("testEnvironment.\(key)", "is not a variable name: letters, digits and underscores, not starting with a digit")
+        }
+        environment = variables
+      } else {
+        fail("testEnvironment", "must be an object of strings")
+      }
+    }
+
     guard valid, let name else { return nil }
     return TestRun(
-      name: name, container: container, scheme: string("scheme"), devices: runDevices, xcodebuildArgs: arguments)
+      name: name, container: container, scheme: string("scheme"), devices: runDevices, xcodebuildArgs: arguments,
+      testEnvironment: environment)
   }
 }
 
@@ -317,4 +330,6 @@ public struct TestRun: Equatable, Sendable {
   public let scheme: String?
   public let devices: [String]
   public let xcodebuildArgs: [String]
+  /// Environment variables the tests see; xct passes them to the test runner.
+  public let testEnvironment: [String: String]
 }

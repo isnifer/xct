@@ -91,13 +91,19 @@ public struct Destination: Sendable {
     case .simulator(let model, let os, let simulator, let settings):
       switch try SimulatorCatalog.load().choose(platform: device.platform, model: model, os: os, simulator: simulator) {
       case .existing(let udid, let name, let runtime, let booted):
-        try settings.apply(to: udid, booted: booted)
+        do { try settings.apply(to: udid, booted: booted) } catch {
+          if !booted { _ = try? Shell.capture(["simctl", "shutdown", udid]) }
+          throw error
+        }
         return Destination(
           argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtime)", simulatorToShutDown: booted ? nil : udid)
       case .create(let name, let deviceType, let runtime, let runtimeName):
         let udid = String(decoding: try Shell.capture(["simctl", "create", name, deviceType, runtime]), as: UTF8.self)
           .trimmingCharacters(in: .whitespacesAndNewlines)
-        try settings.apply(to: udid, booted: false)
+        do { try settings.apply(to: udid, booted: false) } catch {
+          _ = try? Shell.capture(["simctl", "shutdown", udid])
+          throw error
+        }
         return Destination(
           argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid)
       }

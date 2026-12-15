@@ -451,6 +451,16 @@
           "items": {
             "type": "string"
           }
+        },
+        "testEnvironment": {
+          "description": "Environment variables the tests see, e.g. { \"SNAPSHOT_TESTING_RECORD\": \"all\" }. xct passes them to the test runner, so nothing needs exporting.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "allOf": [

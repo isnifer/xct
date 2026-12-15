@@ -49,7 +49,9 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
      `"passwordAutoFill": false` when the app signs in. For screenshot tests on iOS fix the status bar:
      `"statusBar": { "time": "9:41", "dataNetwork": "wifi", "wifiMode": "active", "wifiBars": 3, "batteryState": "charged", "batteryLevel": 100 }`.
    - A run has `name`, `devices`, at most one of `project`, `workspace` or `package` (paths relative to the file),
-     an optional `scheme` and optional `xcodebuildArgs`.
+     an optional `scheme`, optional `xcodebuildArgs` and optional `testEnvironment` (variables the tests see). Put
+     every setting the tests need in the file, never in exported environment variables: a mode such as recording
+     snapshots is a run of its own with its `testEnvironment`.
    - Names are lower case letters, digits and dashes. The schema rejects any other key.
 5. Run `xct doctor` and fix every `×` line until it prints `ready`. A `!` line is a warning: a device no run uses, a
    physical device that is paired but not connected.

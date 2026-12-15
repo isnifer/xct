@@ -12,7 +12,7 @@ struct XCT: ParsableCommand {
       passed, 1 a test failed or none matched, 2 the build failed, 64 bad usage, 70 a tool failed, 78 bad \
       configuration, 130 interrupted.
       """,
-    version: "0.6.0",
+    version: "0.7.0",
     subcommands: [Run.self, Watch.self, List.self, Doctor.self],
     defaultSubcommand: Run.self)
 }

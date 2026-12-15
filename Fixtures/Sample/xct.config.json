@@ -9,6 +9,15 @@
       "devices": [
         "mac"
       ]
+    },
+    {
+      "name": "failing",
+      "devices": [
+        "mac"
+      ],
+      "testEnvironment": {
+        "SAMPLE_FAIL": "1"
+      }
     }
   ]
 }

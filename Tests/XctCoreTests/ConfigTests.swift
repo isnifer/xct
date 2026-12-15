@@ -31,7 +31,7 @@ private func problems(_ json: String) -> [String] {
         "runs": [
           { "name": "unit", "package": "Packages", "devices": ["mac"] },
           { "name": "ui", "project": "App.xcodeproj", "scheme": "AppUITests", "devices": ["ipad", "living-room"],
-            "xcodebuildArgs": ["A=1"] }
+            "xcodebuildArgs": ["A=1"], "testEnvironment": { "SNAPSHOT_TESTING_RECORD": "all" } }
         ]
       }
       """
@@ -49,10 +49,11 @@ private func problems(_ json: String) -> [String] {
       ])
     #expect(
       config.runs == [
-        TestRun(name: "unit", container: .package("Packages"), scheme: nil, devices: ["mac"], xcodebuildArgs: []),
+        TestRun(name: "unit", container: .package("Packages"), scheme: nil, devices: ["mac"], xcodebuildArgs: [],
+          testEnvironment: [:]),
         TestRun(
           name: "ui", container: .project("App.xcodeproj"), scheme: "AppUITests", devices: ["ipad", "living-room"],
-          xcodebuildArgs: ["A=1"]),
+          xcodebuildArgs: ["A=1"], testEnvironment: ["SNAPSHOT_TESTING_RECORD": "all"]),
       ])
   }
 
@@ -79,7 +80,9 @@ private func problems(_ json: String) -> [String] {
           "runs": [
             { "name": "Unit", "project": "A.xcodeproj", "package": "p", "devices": ["mac", "watch", "mac"] },
             { "name": "ws", "workspace": "A.xcodeproj", "devices": [] },
-            { "name": "ws", "devices": ["mac"], "xcodebuildArgs": "A=1" }
+            { "name": "ws", "devices": ["mac"], "xcodebuildArgs": "A=1" },
+            { "name": "env", "devices": ["mac"], "testEnvironment": { "1A": "x" } },
+            { "name": "env2", "devices": ["mac"], "testEnvironment": { "A": 1 } }
           ],
           "extra": 1
         }
@@ -102,6 +105,8 @@ private func problems(_ json: String) -> [String] {
           "runs[1].workspace \"A.xcodeproj\" is not an .xcworkspace",
           "runs[1].devices needs at least one of Pad, desk, laptop, mac, nameless, none, old, phone, sim, tv",
           "runs[2].xcodebuildArgs must be an array of strings",
+          "runs[3].testEnvironment.1A is not a variable name: letters, digits and underscores, not starting with a digit",
+          "runs[4].testEnvironment must be an object of strings",
         ])
   }
 
@@ -168,6 +173,15 @@ private func problems(_ json: String) -> [String] {
           "simulators.phone.settings.statusBar.batteryLevel must be a whole number from 0 to 100",
           "simulators.tv.settings.statusBar exists only on iOS",
         ])
+  }
+
+  @Test func theStatusBarTimeIsTextOrADateSimctlTakes() {
+    #expect(
+      ["9:41", "Mon 9:41", "2026-12-14T05:41:00.000Z", "2026-12-14T09:41:00.000+04:00"]
+        .allSatisfy(SimulatorSettings.StatusBar.isTime))
+    #expect(
+      !["2026-12-14T05:41:00Z", "2026-12-14T09:41:00+04:00", "2026-12-14", "2026-13-14T05:41:00.000Z"]
+        .contains(where: SimulatorSettings.StatusBar.isTime))
   }
 
   @Test func runsAreRequiredAndEveryDeviceIsDeclared() {
