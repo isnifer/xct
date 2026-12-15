@@ -344,6 +344,16 @@ private func problems(_ json: String) -> [String] {
   }
 }
 
+@Suite struct LockTests {
+  @Test func aProcessTakesItsOwnLockAgain() {
+    let key = "test \(UUID())"
+    #expect(!Locks.holds(key))
+    #expect(Locks.acquire(key))
+    #expect(Locks.holds(key))
+    #expect(Locks.acquire(key))
+  }
+}
+
 @Suite struct SimulatorChoiceTests {
   let catalog = try! JSONDecoder().decode(
     SimulatorCatalog.self,
@@ -390,6 +400,12 @@ private func problems(_ json: String) -> [String] {
     #expect(
       try catalog.choose(platform: .iOS, model: "iPhone 16", os: "18.3", simulator: "Old iPhone")
         == .create(name: "Old iPhone", deviceType: "dt.iPhone-16", runtime: "rt.iOS-18-3", runtimeName: "iOS 18.3.1"))
+  }
+
+  @Test func aCopyCarriesItsNumberAfterTheName() throws {
+    #expect(
+      try catalog.choose(platform: .iOS, model: "iPad Air", os: nil, simulator: "Team iPad", copy: 2)
+        == .create(name: "Team iPad 2", deviceType: "dt.iPad-Air", runtime: "rt.iOS-27-0", runtimeName: "iOS 27.0"))
   }
 
   @Test func aMissingRuntimeOrModelIsNamed() {

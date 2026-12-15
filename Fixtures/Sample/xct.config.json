@@ -18,6 +18,15 @@
       "testEnvironment": {
         "SAMPLE_FAIL": "1"
       }
+    },
+    {
+      "name": "slow",
+      "devices": [
+        "mac"
+      ],
+      "testEnvironment": {
+        "SAMPLE_SLOW": "8"
+      }
     }
   ]
 }

@@ -65,6 +65,8 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
   identifiers.
 - Snapshot tests (swift-snapshot-testing): a missing reference is written and the test passes; a changed one fails
   with a diff. When the change is intended, `xct -u` rewrites it; never edit a reference by hand.
+- Several agents may run xct at the same time: a second xct takes copies of busy simulators and its own build folder.
+  Never stop another agent's xct or its simulators.
 - `xct --bail` stops at the first failure; `xct watch` reruns on file changes (interactive use only, it never exits).
 - For a machine-readable result use `xct --reporter json`: standard output is one JSON document with `success` and
   per run `outcome`, `tests` (each with `id`, `status`, `duration`, `issues` with `message`, `file`, `line`) and

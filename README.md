@@ -113,6 +113,16 @@ xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 
 Colors appear only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on.
 
+## Several xct at once
+
+Two agents or terminals can run xct on one Mac at the same time. Each xct holds its simulators and its build folder
+until it exits:
+
+- A simulator another xct holds, or one booted outside xct (Xcode, a script), is in use: xct takes a copy of it, the
+  same simulator with a number after its name (`App iPad 2`), created the first time and reused later.
+- The first xct builds a project in the standard DerivedData; one running next to it builds in a folder of its own in
+  xct's caches, reused later. A `-derivedDataPath` in `xcodebuildArgs` or after `--` wins.
+
 ## Snapshots
 
 xct understands [swift-snapshot-testing](https://github.com/pointfreeco/swift-snapshot-testing) the way vitest

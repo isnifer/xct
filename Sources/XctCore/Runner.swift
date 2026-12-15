@@ -144,11 +144,23 @@ public final class Runner {
     if let udid = destination.simulatorToShutDown, !simulatorsToShutDown.contains(udid) {
       simulatorsToShutDown.append(udid)
     }
+    let arguments = container + ["-scheme", scheme, "-destination", destination.argument] + run.xcodebuildArgs
+      + passthroughArguments
     return Setup(
       scheme: scheme, destination: destination, directory: directory,
-      arguments: container + ["-scheme", scheme, "-destination", destination.argument] + run.xcodebuildArgs
-        + passthroughArguments,
+      arguments: arguments + buildFolder(of: ([directory.path] + container).joined(separator: " "), arguments: arguments),
       artifacts: artifacts)
+  }
+
+  /// The standard DerivedData when no other xct builds this project, else a folder of this copy in xct's caches, reused
+  /// by later runs that find the same copy free. A `-derivedDataPath` of the configuration or the command line wins.
+  private func buildFolder(of project: String, arguments: [String]) -> [String] {
+    guard !arguments.contains("-derivedDataPath") else { return [] }
+    for copy in 1... where Locks.acquire("build \(copy) \(project)") {
+      return copy == 1
+        ? [] : ["-derivedDataPath", Self.artifactsDirectory(root: root, run: "derived data \(copy)").path]
+    }
+    fatalError("unreachable: the copies never run out")
   }
 
   /// Builds for testing; on a failure fills the report with the build errors and returns false.

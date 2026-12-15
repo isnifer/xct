@@ -1,0 +1,33 @@
+import Foundation
+import Synchronization
+
+/// Advisory file locks an xct process holds until it exits, so two xct processes on one Mac never share a simulator or
+/// a build folder: the second takes a copy of the simulator and a build folder of its own. The system drops the locks
+/// of a process that crashed.
+enum Locks {
+  private static let held = Mutex<Set<String>>([])
+
+  static let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    .appending(path: "xct/locks")
+
+  /// True when this process holds the lock named `key`.
+  static func holds(_ key: String) -> Bool { held.withLock { $0.contains(key) } }
+
+  /// Takes the lock named `key`, or says another process holds it. A lock this process already holds is taken again.
+  static func acquire(_ key: String) -> Bool {
+    held.withLock { held in
+      if held.contains(key) { return true }
+      try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      let file = directory.appending(path: String(key.map { $0.isLetter || $0.isNumber ? $0 : "-" }) + ".lock")
+      let descriptor = open(file.path, O_CREAT | O_RDWR, 0o644)
+      guard descriptor >= 0 else { return false }
+      guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+        close(descriptor)
+        return false
+      }
+      // The descriptor stays open: the lock lasts as long as the process.
+      held.insert(key)
+      return true
+    }
+  }
+}

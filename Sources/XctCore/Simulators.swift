@@ -38,8 +38,9 @@ public struct SimulatorCatalog: Decodable, Sendable {
 
   /// The simulator a device of the configuration tests on, on the newest runtime of the platform that matches `os` and
   /// has the model: the one named `simulator`, else the one named like the model (as Xcode names its own), created when
-  /// missing. Simulators with other names belong to someone else and are never taken.
-  public func choose(platform: Platform, model: String, os: String?, simulator: String?) throws -> Choice {
+  /// missing. Simulators with other names belong to someone else and are never taken. Copy 2 and on are the same
+  /// simulator with the number after its name ("Team iPad 2"), for when another process uses the first.
+  public func choose(platform: Platform, model: String, os: String?, simulator: String?, copy: Int = 1) throws -> Choice {
     let candidates = runtimes.filter { runtime in
       runtime.isAvailable && runtime.platform == platform.rawValue
         && (os.map { runtime.version == $0 || runtime.version.hasPrefix($0 + ".") } ?? true)
@@ -62,7 +63,7 @@ public struct SimulatorCatalog: Decodable, Sendable {
           + models.joined(separator: ", "))
     }
     let runtimeName = "\(platform.rawValue) \(runtime.version)"
-    let name = simulator ?? model
+    let name = copy == 1 ? simulator ?? model : "\(simulator ?? model) \(copy)"
     guard
       let found = (devices[runtime.identifier] ?? []).first(where: {
         $0.isAvailable && $0.name == name && $0.deviceTypeIdentifier == type.identifier
@@ -89,24 +90,35 @@ public struct Destination: Sendable {
       return Destination(
         argument: "id=\(udid)", label: "\(device.name) · physical \(device.platform.rawValue) device", simulatorToShutDown: nil)
     case .simulator(let model, let os, let simulator, let settings):
-      switch try SimulatorCatalog.load().choose(platform: device.platform, model: model, os: os, simulator: simulator) {
-      case .existing(let udid, let name, let runtime, let booted):
-        do { try settings.apply(to: udid, booted: booted) } catch {
-          if !booted { _ = try? Shell.capture(["simctl", "shutdown", udid]) }
-          throw error
+      let catalog = try SimulatorCatalog.load()
+      // A simulator another xct holds, or one booted outside xct (Xcode, a script), is in use: take the next copy.
+      for copy in 1... {
+        let choice = try catalog.choose(platform: device.platform, model: model, os: os, simulator: simulator, copy: copy)
+        switch choice {
+        case .existing(let udid, let name, let runtime, let booted):
+          // This process booted it for an earlier run: still ours.
+          let ours = Locks.holds("simulator \(udid)")
+          guard ours || (!booted && Locks.acquire("simulator \(udid)")) else { continue }
+          do { try settings.apply(to: udid, booted: booted) } catch {
+            _ = try? Shell.capture(["simctl", "shutdown", udid])
+            throw error
+          }
+          return Destination(argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtime)", simulatorToShutDown: udid)
+        case .create(let name, let deviceType, let runtime, let runtimeName):
+          // Two processes may reach the same missing copy: the one holding its name creates it.
+          guard Locks.acquire("new simulator \(runtime) \(name)") else { continue }
+          let udid = String(decoding: try Shell.capture(["simctl", "create", name, deviceType, runtime]), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+          _ = Locks.acquire("simulator \(udid)")
+          do { try settings.apply(to: udid, booted: false) } catch {
+            _ = try? Shell.capture(["simctl", "shutdown", udid])
+            throw error
+          }
+          return Destination(
+            argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid)
         }
-        return Destination(
-          argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtime)", simulatorToShutDown: booted ? nil : udid)
-      case .create(let name, let deviceType, let runtime, let runtimeName):
-        let udid = String(decoding: try Shell.capture(["simctl", "create", name, deviceType, runtime]), as: UTF8.self)
-          .trimmingCharacters(in: .whitespacesAndNewlines)
-        do { try settings.apply(to: udid, booted: false) } catch {
-          _ = try? Shell.capture(["simctl", "shutdown", udid])
-          throw error
-        }
-        return Destination(
-          argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid)
       }
+      fatalError("unreachable: the copies never run out")
     }
   }
 }

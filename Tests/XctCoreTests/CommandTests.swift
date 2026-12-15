@@ -17,6 +17,13 @@ struct CommandTests {
   }
 
   func xct(_ arguments: [String], in fixture: String) throws -> Result {
+    let process = try start(arguments, in: fixture)
+    let output = process.output.fileHandleForReading.readDataToEndOfFile()
+    process.process.waitUntilExit()
+    return Result(status: process.process.terminationStatus, output: String(decoding: output, as: UTF8.self))
+  }
+
+  func start(_ arguments: [String], in fixture: String) throws -> (process: Process, output: Pipe) {
     let binary = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCT_BINARY"]))
     let process = Process()
     process.executableURL = binary
@@ -27,9 +34,20 @@ struct CommandTests {
     let pipe = Pipe()
     process.standardOutput = pipe
     try process.run()
-    let output = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return Result(status: process.terminationStatus, output: String(decoding: output, as: UTF8.self))
+    return (process, pipe)
+  }
+
+  /// Two agents on one Mac: the second xct builds in a folder of its own instead of the first one's DerivedData.
+  @Test func aSecondXctBuildsInItsOwnFolder() throws {
+    let folder = Runner.artifactsDirectory(root: Self.package.appending(path: "Fixtures/Sample"), run: "derived data 2")
+    try? FileManager.default.removeItem(at: folder)
+    let first = try start(["--run", "slow", "testTakesTime"], in: "Sample")
+    let second = try xct(["--run", "sample", "Nested"], in: "Sample")
+    _ = first.output.fileHandleForReading.readDataToEndOfFile()
+    first.process.waitUntilExit()
+    #expect(first.process.terminationStatus == 0)
+    #expect(second.status == 0)
+    #expect(FileManager.default.fileExists(atPath: folder.path))
   }
 
   /// Like vitest: a missing reference is written and the test passes, a changed one fails, `--update` rewrites it.
