@@ -5,7 +5,10 @@
   "description": "The devices xct tests on and the test runs it makes on them. `xct doctor` checks this file against the machine.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["devices", "runs"],
+  "required": [
+    "devices",
+    "runs"
+  ],
   "properties": {
     "$schema": {
       "description": "This schema, for editors: https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
@@ -15,14 +18,20 @@
       "description": "Every device a run may test on, by name. Runs name the devices they test on.",
       "type": "object",
       "minProperties": 1,
-      "propertyNames": { "$ref": "#/$defs/name" },
-      "additionalProperties": { "$ref": "#/$defs/device" }
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/device"
+      }
     },
     "runs": {
       "description": "Test runs in the order `xct` makes them. Each run builds one scheme and tests it on each of its devices.",
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/run" }
+      "items": {
+        "$ref": "#/$defs/run"
+      }
     }
   },
   "$defs": {
@@ -32,7 +41,12 @@
       "pattern": "^[a-z0-9][a-z0-9-]*$"
     },
     "simulatorPlatform": {
-      "enum": ["iOS", "tvOS", "watchOS", "visionOS"]
+      "enum": [
+        "iOS",
+        "tvOS",
+        "watchOS",
+        "visionOS"
+      ]
     },
     "device": {
       "oneOf": [
@@ -40,18 +54,27 @@
           "title": "This Mac",
           "type": "object",
           "additionalProperties": false,
-          "required": ["platform"],
+          "required": [
+            "platform"
+          ],
           "properties": {
-            "platform": { "const": "macOS" }
+            "platform": {
+              "const": "macOS"
+            }
           }
         },
         {
           "title": "Simulator",
           "type": "object",
           "additionalProperties": false,
-          "required": ["platform", "model"],
+          "required": [
+            "platform",
+            "model"
+          ],
           "properties": {
-            "platform": { "$ref": "#/$defs/simulatorPlatform" },
+            "platform": {
+              "$ref": "#/$defs/simulatorPlatform"
+            },
             "model": {
               "description": "Device type as `xcrun simctl list devicetypes` names it, e.g. \"iPhone 17 Pro\".",
               "type": "string",
@@ -79,20 +102,130 @@
                 "passwordAutoFill": {
                   "description": "false: iOS never offers to save a password over the app after a sign-in. iOS only.",
                   "type": "boolean"
+                },
+                "statusBar": {
+                  "description": "Fixed status bar values, as `xcrun simctl status_bar <udid> override` takes them, so screenshots do not change with the clock, the network or the battery. iOS only.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "time": {
+                      "description": "A time like \"9:41\", or an ISO date like \"2026-12-14T05:41:00.000Z\" that also sets the date.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "dataNetwork": {
+                      "description": "The data network icon.",
+                      "enum": [
+                        "hide",
+                        "wifi",
+                        "3g",
+                        "4g",
+                        "lte",
+                        "lte-a",
+                        "lte+",
+                        "5g",
+                        "5g+",
+                        "5g-uwb",
+                        "5g-uc"
+                      ]
+                    },
+                    "wifiMode": {
+                      "description": "The Wi-Fi state.",
+                      "enum": [
+                        "searching",
+                        "failed",
+                        "active"
+                      ]
+                    },
+                    "wifiBars": {
+                      "description": "Wi-Fi bars.",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3
+                    },
+                    "cellularMode": {
+                      "description": "The cellular state.",
+                      "enum": [
+                        "notSupported",
+                        "searching",
+                        "failed",
+                        "active"
+                      ]
+                    },
+                    "cellularBars": {
+                      "description": "Cellular bars.",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "operatorName": {
+                      "description": "The carrier name; \"\" for none.",
+                      "type": "string"
+                    },
+                    "batteryState": {
+                      "description": "The battery state.",
+                      "enum": [
+                        "charging",
+                        "charged",
+                        "discharging"
+                      ]
+                    },
+                    "batteryLevel": {
+                      "description": "The battery level in percent.",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  }
                 }
               }
             }
           },
-          "if": { "properties": { "platform": { "not": { "const": "iOS" } } } },
-          "then": { "properties": { "settings": { "not": { "required": ["passwordAutoFill"] } } } }
+          "if": {
+            "properties": {
+              "platform": {
+                "not": {
+                  "const": "iOS"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "settings": {
+                "allOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "passwordAutoFill"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "statusBar"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
         },
         {
           "title": "Real device",
           "type": "object",
           "additionalProperties": false,
-          "required": ["platform", "udid"],
+          "required": [
+            "platform",
+            "udid"
+          ],
           "properties": {
-            "platform": { "$ref": "#/$defs/simulatorPlatform" },
+            "platform": {
+              "$ref": "#/$defs/simulatorPlatform"
+            },
             "udid": {
               "description": "The device identifier, as `xcrun devicectl list devices` shows it.",
               "type": "string",
@@ -105,9 +238,14 @@
     "run": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "devices"],
+      "required": [
+        "name",
+        "devices"
+      ],
       "properties": {
-        "name": { "$ref": "#/$defs/name" },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
         "project": {
           "description": "Xcode project, relative to this file.",
           "type": "string",
@@ -133,18 +271,43 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "$ref": "#/$defs/name" }
+          "items": {
+            "$ref": "#/$defs/name"
+          }
         },
         "xcodebuildArgs": {
           "description": "More xcodebuild arguments, e.g. build settings \"NAME=value\".",
           "type": "array",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         }
       },
       "allOf": [
-        { "not": { "required": ["project", "workspace"] } },
-        { "not": { "required": ["project", "package"] } },
-        { "not": { "required": ["workspace", "package"] } }
+        {
+          "not": {
+            "required": [
+              "project",
+              "workspace"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "project",
+              "package"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "workspace",
+              "package"
+            ]
+          }
+        }
       ]
     }
   }

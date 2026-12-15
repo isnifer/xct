@@ -106,9 +106,54 @@ private func problems(_ json: String) -> [String] {
         }
         """) == [
           "devices.pad.settings must be an object",
-          "devices.phone.settings.keyboard is not a simulator setting: use hardwareKeyboard or passwordAutoFill",
+          "devices.phone.settings.keyboard is not a simulator setting: use hardwareKeyboard, passwordAutoFill, statusBar",
           "devices.phone.settings.hardwareKeyboard must be true or false",
           "devices.tv.settings.passwordAutoFill exists only on iOS",
+        ])
+  }
+
+  @Test func theStatusBarTakesWhatSimctlTakes() throws {
+    let config = try parse(
+      """
+      {
+        "devices": {
+          "phone": { "platform": "iOS", "model": "iPhone", "settings": { "statusBar": {
+            "time": "2026-12-14T05:41:00.000Z", "dataNetwork": "wifi", "wifiMode": "active", "wifiBars": 3,
+            "batteryState": "charged", "batteryLevel": 100 } } }
+        },
+        "runs": [{ "name": "ui", "devices": ["phone"] }]
+      }
+      """
+    ).get()
+    guard case .simulator(_, _, _, let settings) = config.devices["phone"]?.kind else {
+      Issue.record("not a simulator")
+      return
+    }
+    #expect(
+      settings.statusBar?.arguments == [
+        "--time", "2026-12-14T05:41:00.000Z", "--dataNetwork", "wifi", "--wifiMode", "active", "--wifiBars", "3",
+        "--batteryState", "charged", "--batteryLevel", "100",
+      ])
+    #expect(
+      problems(
+        """
+        {
+          "devices": {
+            "phone": { "platform": "iOS", "model": "iPhone", "settings": { "statusBar": {
+              "dataNetwork": "6g", "wifiBars": 4, "batteryLevel": 50.5, "cellularBars": true, "clock": "9:41" } } },
+            "pad": { "platform": "iOS", "model": "iPad", "settings": { "statusBar": {} } },
+            "tv": { "platform": "tvOS", "model": "Apple TV", "settings": { "statusBar": { "time": "9:41" } } }
+          },
+          "runs": [{ "name": "ui", "devices": ["phone", "pad", "tv"] }]
+        }
+        """) == [
+          "devices.pad.settings.statusBar must be an object with at least one override",
+          "devices.phone.settings.statusBar.clock is not a status bar override: use batteryLevel, batteryState, cellularBars, cellularMode, dataNetwork, operatorName, time, wifiBars, wifiMode",
+          "devices.phone.settings.statusBar.dataNetwork \"6g\" is not one of hide, wifi, 3g, 4g, lte, lte-a, lte+, 5g, 5g+, 5g-uwb, 5g-uc",
+          "devices.phone.settings.statusBar.wifiBars must be a whole number from 0 to 3",
+          "devices.phone.settings.statusBar.cellularBars must be a whole number from 0 to 4",
+          "devices.phone.settings.statusBar.batteryLevel must be a whole number from 0 to 100",
+          "devices.tv.settings.statusBar exists only on iOS",
         ])
   }
 
@@ -169,7 +214,17 @@ private func problems(_ json: String) -> [String] {
     let kinds = ((definitions["device"] as? [String: Any])?["oneOf"] as? [[String: Any]]) ?? []
     let simulator = kinds.first { ($0["required"] as? [String])?.contains("model") == true }
     let settings = (simulator?["properties"] as? [String: Any])?["settings"]
-    #expect(keys(settings) == XctConfig.settingsKeys)
+    #expect(keys(settings) == SimulatorSettings.keys)
+    let statusBar = (settings as? [String: Any]).flatMap { ($0["properties"] as? [String: Any])?["statusBar"] }
+    #expect(keys(statusBar) == SimulatorSettings.StatusBar.keys)
+    for (key, choices) in SimulatorSettings.StatusBar.choices {
+      let property = ((statusBar as? [String: Any])?["properties"] as? [String: Any])?[key] as? [String: Any]
+      #expect(property?["enum"] as? [String] == choices, "\(key)")
+    }
+    for (key, range) in SimulatorSettings.StatusBar.ranges {
+      let property = ((statusBar as? [String: Any])?["properties"] as? [String: Any])?[key] as? [String: Any]
+      #expect(property?["minimum"] as? Int == range.lowerBound && property?["maximum"] as? Int == range.upperBound, "\(key)")
+    }
   }
 
   @Test func aRunHasTheSameKeys() {

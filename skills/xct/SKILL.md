@@ -43,7 +43,8 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
    - Give a simulator its own `simulator` name when another tool or project uses simulators of the same model: xct
      then never shares one.
    - For UI tests that type text, set `"settings": { "hardwareKeyboard": false }` on the simulator, and on iOS also
-     `"passwordAutoFill": false` when the app signs in.
+     `"passwordAutoFill": false` when the app signs in. For screenshot tests on iOS fix the status bar:
+     `"statusBar": { "time": "9:41", "dataNetwork": "wifi", "wifiMode": "active", "wifiBars": 3, "batteryState": "charged", "batteryLevel": 100 }`.
    - A run has `name`, `devices`, at most one of `project`, `workspace` or `package` (paths relative to the file),
      an optional `scheme` and optional `xcodebuildArgs`.
    - Names are lower case letters, digits and dashes. The schema rejects any other key.

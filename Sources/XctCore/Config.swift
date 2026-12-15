@@ -37,7 +37,6 @@ public struct XctConfig: Sendable {
   static let rootKeys: Set<String> = ["$schema", "devices", "runs"]
   static let macKeys: Set<String> = ["platform"]
   static let simulatorKeys: Set<String> = ["platform", "model", "os", "simulator", "settings"]
-  static let settingsKeys: Set<String> = ["hardwareKeyboard", "passwordAutoFill"]
   static let realDeviceKeys: Set<String> = ["platform", "udid"]
   static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs"]
 
@@ -143,27 +142,9 @@ public struct XctConfig: Sendable {
       var settings = SimulatorSettings()
       var settingsValid = true
       if let value = entry["settings"] {
-        if let object = value as? [String: Any] {
-          for key in object.keys.sorted() where !settingsKeys.contains(key) {
-            problem("\(path).settings.\(key)", "is not a simulator setting: use \(settingsKeys.sorted().joined(separator: " or "))")
-            settingsValid = false
-          }
-          func flag(_ key: String) -> Bool? {
-            guard let value = object[key] else { return nil }
-            guard let flag = value as? Bool, CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID() else {
-              problem("\(path).settings.\(key)", "must be true or false")
-              settingsValid = false
-              return nil
-            }
-            return flag
-          }
-          settings = SimulatorSettings(hardwareKeyboard: flag("hardwareKeyboard"), passwordAutoFill: flag("passwordAutoFill"))
-          if settings.passwordAutoFill != nil, platform != .iOS {
-            problem("\(path).settings.passwordAutoFill", "exists only on iOS")
-            settingsValid = false
-          }
+        if let parsed = SimulatorSettings.parse(value, platform: platform, path: "\(path).settings", problem: problem) {
+          settings = parsed
         } else {
-          problem("\(path).settings", "must be an object")
           settingsValid = false
         }
       }
@@ -263,20 +244,6 @@ public struct Device: Equatable, Sendable {
   public let name: String
   public let platform: Platform
   public let kind: Kind
-}
-
-/// Simulator settings xct applies before each run; a missing one is left as the simulator has it.
-public struct SimulatorSettings: Equatable, Sendable {
-  /// Off: text goes through the on-screen keyboard. With the Mac's keyboard connected iOS shows its shortcut bar
-  /// instead, and XCUITest can wait a minute for the app to settle at each step while a text field has focus.
-  public var hardwareKeyboard: Bool?
-  /// Off: iOS never offers to save a password over the app after a sign-in.
-  public var passwordAutoFill: Bool?
-
-  public init(hardwareKeyboard: Bool? = nil, passwordAutoFill: Bool? = nil) {
-    self.hardwareKeyboard = hardwareKeyboard
-    self.passwordAutoFill = passwordAutoFill
-  }
 }
 
 public struct TestRun: Equatable, Sendable {

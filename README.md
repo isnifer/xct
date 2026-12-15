@@ -70,6 +70,9 @@ A device is one of three:
   - `hardwareKeyboard: false` types through the on-screen keyboard. With the Mac's keyboard connected iOS shows its
     shortcut bar instead, and XCUITest can wait a minute at each step while a text field has focus.
   - `passwordAutoFill: false` (iOS) stops iOS offering to save a password over the app after a sign-in.
+  - `statusBar` (iOS) fixes the status bar, as `xcrun simctl status_bar <udid> override` does, under the same names:
+    `time`, `dataNetwork`, `wifiMode`, `wifiBars`, `cellularMode`, `cellularBars`, `operatorName`, `batteryState`,
+    `batteryLevel`. Screenshots then do not change with the clock, the network or the battery.
 - A real device: `platform` and `udid`, as `xcrun devicectl list devices` shows it.
 
 A run builds one scheme and tests it on each of its `devices` in turn:
