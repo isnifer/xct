@@ -173,6 +173,38 @@ struct CommandTests {
     #expect(under.output.contains("is below the 90% of coverage.lines"))
   }
 
+  /// `xct watch` reads keys from a pipe as from a terminal: f reruns the failed tests, q quits with 0.
+  @Test func watchRerunsTheFailedTestsAndQuitsOnKeys() throws {
+    let binary = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCT_BINARY"]))
+    let process = Process()
+    process.executableURL = binary
+    process.arguments = ["watch", "--run", "failing"]
+    process.currentDirectoryURL = Self.package.appending(path: "Fixtures/Sample")
+    process.environment = ProcessInfo.processInfo.environment.filter { $0.key != "FORCE_COLOR" && $0.key != "CI" }
+    let input = Pipe()
+    let output = Pipe()
+    let errors = Pipe()
+    process.standardInput = input
+    process.standardOutput = output
+    process.standardError = errors
+    try process.run()
+    func waitForPrompt() {
+      var seen = ""
+      while !seen.contains("waiting for file changes") {
+        seen += String(decoding: errors.fileHandleForReading.availableData, as: UTF8.self)
+      }
+    }
+    waitForPrompt()
+    input.fileHandleForWriting.write(Data("f".utf8))
+    waitForPrompt()
+    input.fileHandleForWriting.write(Data("q".utf8))
+    process.waitUntilExit()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    #expect(process.terminationStatus == 0)
+    #expect(text.components(separatedBy: " Tests     2 failed").count == 3)
+    #expect(text.contains(" Tests     2 failed | 0 passed (2)"))
+  }
+
   @Test func listPrintsIdentifiersOnly() throws {
     let result = try xct(["list", "--run", "sample", "Nested"], in: "Sample")
     #expect(result.status == 0)

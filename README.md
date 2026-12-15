@@ -116,7 +116,7 @@ xct --coverage                    # line coverage per target, checked against th
 xct --reporter verbose            # a line per test instead of per suite
 xct --reporter json               # one JSON document on standard output, nothing else
 xct --reporter default --reporter junit --output-file junit=report.xml   # JUnit XML for CI, human report too
-xct watch                         # run again on every file change
+xct watch                         # run again on every file change; keys: a all, f failed, u update snapshots, q quit
 xct list                          # print the identifiers of the tests
 xct doctor                        # check the configuration and this Mac
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild

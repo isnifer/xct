@@ -12,7 +12,7 @@ struct XCT: ParsableCommand {
       passed, 1 a test failed or none matched, 2 the build failed, 64 bad usage, 70 a tool failed, 78 bad \
       configuration, 130 interrupted.
       """,
-    version: "0.11.0",
+    version: "0.12.0",
     subcommands: [Run.self, Watch.self, List.self, Doctor.self],
     defaultSubcommand: Run.self)
 }
@@ -157,7 +157,8 @@ struct Run: ParsableCommand {
 }
 
 struct Watch: ParsableCommand {
-  static let configuration = CommandConfiguration(abstract: "Run the tests, then again on every file change.")
+  static let configuration = CommandConfiguration(
+    abstract: "Run the tests, then again on every file change; keys: a all, f failed, u update snapshots, q quit.")
 
   @Argument(
     help: "Run only tests whose Target/Suite/test() contains one of these. Arguments after -- go to xcodebuild.")
@@ -173,17 +174,43 @@ struct Watch: ParsableCommand {
     let runner = Runner(root: config.directory, reporter: reporter, passthroughArguments: Selection.xcodebuildArgs)
     defer { runner.shutDownSimulators() }
     let watcher = try withExitCodes { try FileWatcher(directory: config.directory) }
+    let keys = Keys()
+    defer { keys.restore() }
     let style = Style.detect()
+    let all = RunOptions(filters: Selection.split(filters))
+    var options = all
+    func say(_ text: String) { FileHandle.standardError.write(Data("\(text)\n".utf8)) }
     while true {
-      let reports = try runAll(
-        steps, runner: runner, reporter: reporter, options: RunOptions(filters: Selection.split(filters)))
+      let reports = try runAll(steps, runner: runner, reporter: reporter, options: options)
       reporter.finished(reports)
+      // A file change after `u` runs the plain way again.
+      options.updateSnapshots = false
       if Interruption.isRequested { throw ExitCode(130) }
-      FileHandle.standardError.write(Data("\n\(style.dim("waiting for file changes, Ctrl-C to exit"))\n".utf8))
-      while !watcher.consumeChange() {
+      let failed = reports.flatMap { $0.tests.filter { $0.status == .failed }.map(\.id) }
+      say(
+        "\n" + style.dim("waiting for file changes; press ")
+          + [("a", "all"), ("f", "failed"), ("u", "update snapshots"), ("q", "quit")]
+          .map { "\(style.bold($0.0)) \(style.dim($0.1))" }.joined(separator: style.dim(", ")))
+      keys.discard()
+      var next: RunOptions?
+      while next == nil {
         if Interruption.isRequested { throw ExitCode(130) }
-        usleep(200_000)
+        if watcher.consumeChange() { next = options }
+        switch keys.read() {
+        case "a": next = all
+        case "f":
+          if failed.isEmpty { say(style.dim("no failed test to run")) } else {
+            next = RunOptions(filters: failed, passWithNoTests: true)
+          }
+        case "u":
+          next = options
+          next?.updateSnapshots = true
+        case "q": throw ExitCode(0)
+        default: break
+        }
+        if next == nil { usleep(100_000) }
       }
+      options = next!
       if style.colors { print("\u{1B}[2J\u{1B}[H", terminator: "") }
     }
   }
