@@ -136,7 +136,7 @@ private func problems(_ json: String) -> [String] {
           "simulators.dark.settings.increaseContrast must be true or false",
           "simulators.dark.settings.contentSize must be one of extra-small, small, medium, large, extra-large, extra-extra-large, extra-extra-extra-large, accessibility-medium, accessibility-large, accessibility-extra-large, accessibility-extra-extra-large, accessibility-extra-extra-extra-large",
           "simulators.pad.settings must be an object",
-          "simulators.phone.settings.keyboard is not a simulator setting: use appearance, contentSize, hardwareKeyboard, increaseContrast, passwordAutoFill, statusBar",
+          "simulators.phone.settings.keyboard is not a simulator setting: use appearance, contentSize, hardwareKeyboard, increaseContrast, passwordAutoFill, reduceMotion, statusBar",
           "simulators.phone.settings.hardwareKeyboard must be true or false",
           "simulators.tv.settings.appearance exists only on iOS",
           "simulators.tv.settings.passwordAutoFill exists only on iOS",

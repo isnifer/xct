@@ -198,6 +198,7 @@ public final class Runner {
     try? FileManager.default.removeItem(at: artifacts)
     try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
     let destination = try Destination.resolve(device)
+    destination.copyNote.map(reporter.warn)
     if let udid = destination.simulatorToShutDown, !simulatorsToShutDown.contains(udid) {
       simulatorsToShutDown.append(udid)
     }

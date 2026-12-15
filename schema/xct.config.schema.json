@@ -377,6 +377,10 @@
                 "accessibility-extra-extra-large",
                 "accessibility-extra-extra-extra-large"
               ]
+            },
+            "reduceMotion": {
+              "description": "Settings > Accessibility > Reduce Motion, which UIKit, SwiftUI and the focus engine follow: steady snapshots. iOS and tvOS.",
+              "type": "boolean"
             }
           }
         }

@@ -15,11 +15,14 @@ public struct SimulatorSettings: Equatable, Sendable {
   public var increaseContrast: Bool?
   /// `xcrun simctl ui <udid> content_size`: the Dynamic Type size.
   public var contentSize: String?
+  /// Settings > Accessibility > Reduce Motion, which UIKit, SwiftUI and the focus engine follow.
+  public var reduceMotion: Bool?
 
   public init(
     hardwareKeyboard: Bool? = nil, passwordAutoFill: Bool? = nil, statusBar: StatusBar? = nil, appearance: String? = nil,
-    increaseContrast: Bool? = nil, contentSize: String? = nil
+    increaseContrast: Bool? = nil, contentSize: String? = nil, reduceMotion: Bool? = nil
   ) {
+    self.reduceMotion = reduceMotion
     self.hardwareKeyboard = hardwareKeyboard
     self.passwordAutoFill = passwordAutoFill
     self.statusBar = statusBar
@@ -96,7 +99,7 @@ public struct SimulatorSettings: Equatable, Sendable {
   }
 
   static let keys: Set<String> = [
-    "hardwareKeyboard", "passwordAutoFill", "statusBar", "appearance", "increaseContrast", "contentSize",
+    "hardwareKeyboard", "passwordAutoFill", "statusBar", "appearance", "increaseContrast", "contentSize", "reduceMotion",
   ]
 
   /// The settings of a simulator entry, or nil after reporting every problem.
@@ -131,7 +134,8 @@ public struct SimulatorSettings: Equatable, Sendable {
     }
     var settings = SimulatorSettings(
       hardwareKeyboard: flag("hardwareKeyboard"), passwordAutoFill: flag("passwordAutoFill"),
-      appearance: choice("appearance"), increaseContrast: flag("increaseContrast"), contentSize: choice("contentSize"))
+      appearance: choice("appearance"), increaseContrast: flag("increaseContrast"), contentSize: choice("contentSize"),
+      reduceMotion: flag("reduceMotion"))
     if platform != .iOS {
       for key in object.keys.sorted() where iOSOnly.contains(key) { fail(key, "exists only on iOS") }
     }
@@ -187,7 +191,7 @@ public struct SimulatorSettings: Equatable, Sendable {
     "Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist",
   ]
 
-  /// Applies the settings. A status bar and the ui settings boot the simulator; it stays up for the run.
+  /// Applies the settings. A status bar, Reduce Motion and the ui settings boot the simulator; it stays up for the run.
   func apply(to udid: String, booted: Bool) throws {
     if let hardwareKeyboard {
       _ = try Shell.run(
@@ -197,9 +201,9 @@ public struct SimulatorSettings: Equatable, Sendable {
           "{ ConnectHardwareKeyboard = \(hardwareKeyboard ? 1 : 0); }",
         ])
     }
+    let data = FileManager.default.homeDirectoryForCurrentUser
+      .appending(path: "Library/Developer/CoreSimulator/Devices/\(udid)/data")
     if let passwordAutoFill {
-      let data = FileManager.default.homeDirectoryForCurrentUser
-        .appending(path: "Library/Developer/CoreSimulator/Devices/\(udid)/data")
       let files = Self.restrictionFiles.map { data.appending(path: $0) }
       if !booted, !files.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) {
         _ = try Shell.capture(["simctl", "bootstatus", udid, "-b"])
@@ -215,9 +219,17 @@ public struct SimulatorSettings: Equatable, Sendable {
       appearance.map { ["appearance", $0] }, increaseContrast.map { ["increase_contrast", $0 ? "enabled" : "disabled"] },
       contentSize.map { ["content_size", $0] },
     ].compactMap { $0 }
-    if statusBar != nil || !ui.isEmpty {
+    if statusBar != nil || !ui.isEmpty || reduceMotion != nil {
       // simctl changes these in a running simulator only.
       _ = try Shell.capture(["simctl", "bootstatus", udid, "-b"])
+    }
+    if let reduceMotion {
+      // Through the simulator's own preferences daemon: a file edited while it is shut down loses to the
+      // accessibility migration of its first boot (checked with iOS 27.0).
+      _ = try Shell.capture([
+        "simctl", "spawn", udid, "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool",
+        reduceMotion ? "YES" : "NO",
+      ])
     }
     if let statusBar { _ = try Shell.capture(["simctl", "status_bar", udid, "override"] + statusBar.arguments) }
     for option in ui { _ = try Shell.capture(["simctl", "ui", udid] + option) }

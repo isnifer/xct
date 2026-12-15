@@ -78,6 +78,8 @@ A run tests on three kinds of devices, each declared under a name of your choice
   - `statusBar` (iOS) fixes the status bar, as `xcrun simctl status_bar <udid> override` does, under the same names:
     `time`, `dataNetwork`, `wifiMode`, `wifiBars`, `cellularMode`, `cellularBars`, `operatorName`, `batteryState`,
     `batteryLevel`. Screenshots then do not change with the clock, the network or the battery.
+  - `reduceMotion` (iOS, tvOS) turns on Reduce Motion, which UIKit, SwiftUI and the tvOS focus engine follow, so
+    snapshots catch no half-finished animation.
   - `appearance` (`light`, `dark`), `increaseContrast` and `contentSize` (the Dynamic Type size, e.g. `large`,
     `accessibility-large`) (iOS), as `xcrun simctl ui` sets them.
 - A physical device, under `physicalDevices`: `platform` and `udid`, as `xcrun devicectl list devices` shows it. Bare
@@ -142,7 +144,8 @@ Two agents or terminals can run xct on one Mac at the same time. Each xct holds 
 until it exits:
 
 - A simulator another xct holds, or one booted outside xct (Xcode, a script), is in use: xct takes a copy of it, the
-  same simulator with a number after its name (`App iPad 2`), created the first time and reused later.
+  same simulator with a number after its name (`App iPad 2`), created the first time and reused later, and says so.
+  A copy has only the settings of `xct.config.json`: keep every setting the tests depend on there, none by hand.
 - The first xct builds a project in the standard DerivedData; one running next to it builds in a folder of its own in
   xct's caches, reused later. A `-derivedDataPath` in `xcodebuildArgs` or after `--` wins.
 

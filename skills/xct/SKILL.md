@@ -47,7 +47,7 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
      then never shares one.
    - For UI tests that type text, set `"settings": { "hardwareKeyboard": false }` on the simulator, and on iOS also
      `"passwordAutoFill": false` when the app signs in. For screenshot tests on iOS fix the status bar:
-     `"appearance": "light"`, `"contentSize": "large"` and `"statusBar": { "time": "9:41", "dataNetwork": "wifi", "wifiMode": "active", "wifiBars": 3, "batteryState": "charged", "batteryLevel": 100 }`.
+     `"reduceMotion": true` (iOS and tvOS), `"appearance": "light"`, `"contentSize": "large"` and `"statusBar": { "time": "9:41", "dataNetwork": "wifi", "wifiMode": "active", "wifiBars": 3, "batteryState": "charged", "batteryLevel": 100 }`.
    - A run has `name`, `devices`, at most one of `project`, `workspace` or `package` (paths relative to the file),
      an optional `scheme`, optional `xcodebuildArgs` and optional `testEnvironment` (variables the tests see). Put
      every setting the tests need in the file, never in exported environment variables: a mode such as recording
@@ -69,6 +69,7 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
   digging into the log.
 - A flaky test (`↻`, passed on a retry) still needs a fix: find it with `xct --repeat 20 <test>`.
 - Several agents may run xct at the same time: a second xct takes copies of busy simulators and its own build folder.
+  A copy has only the settings of the configuration: put every setting the tests need there, never change one by hand.
   Never stop another agent's xct or its simulators.
 - `xct --bail` stops at the first failure; `xct watch` reruns on file changes (interactive use only, it never exits).
 - For a machine-readable result use `xct --reporter json`: standard output is one JSON document with `success` and

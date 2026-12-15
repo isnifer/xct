@@ -83,6 +83,15 @@ public struct Destination: Sendable {
   public let label: String
   /// A simulator xct booted: shut down when xct ends.
   public let simulatorToShutDown: String?
+  /// Why the run is on a copy of the simulator rather than the simulator itself.
+  public var copyNote: String? = nil
+
+  static func copyNote(copy: Int, simulator: String, name: String) -> String? {
+    copy == 1
+      ? nil
+      : "\(simulator) is in use (another xct holds it, or something booted it outside xct): testing on its copy \(name), "
+        + "which has only the settings of \(XctConfig.fileName), not ones changed by hand"
+  }
 
   public static func resolve(_ device: Device) throws -> Destination {
     switch device.kind {
@@ -105,7 +114,9 @@ public struct Destination: Sendable {
             _ = try? Shell.capture(["simctl", "shutdown", udid])
             throw error
           }
-          return Destination(argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtime)", simulatorToShutDown: udid)
+          return Destination(
+            argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtime)", simulatorToShutDown: udid,
+            copyNote: copyNote(copy: copy, simulator: simulator ?? model, name: name))
         case .create(let name, let deviceType, let runtime, let runtimeName):
           // Two processes may reach the same missing copy: the one holding its name creates it.
           guard Locks.acquire("new simulator \(runtime) \(name)") else { continue }
@@ -117,7 +128,8 @@ public struct Destination: Sendable {
             throw error
           }
           return Destination(
-            argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid)
+            argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid,
+            copyNote: copyNote(copy: copy, simulator: simulator ?? model, name: name))
         }
       }
       fatalError("unreachable: the copies never run out")
