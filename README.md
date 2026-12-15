@@ -113,6 +113,12 @@ xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 
 Colors appear only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on.
 
+## Hints
+
+A failure xct recognises gets a `hint:` line under it, and `hint` in the JSON report, saying what to do: a test over
+its execution time allowance, a Keychain refused for a missing entitlement, a changed snapshot, a device xcodebuild
+cannot see. Configuration problems and `xct doctor` name the fix in the message itself.
+
 ## Several xct at once
 
 Two agents or terminals can run xct on one Mac at the same time. Each xct holds its simulators and its build folder

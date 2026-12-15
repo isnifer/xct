@@ -29,7 +29,7 @@ public enum Doctor {
     for (name, device) in config.devices.sorted(by: { $0.key < $1.key }) {
       let subject = "device \(name)"
       if !config.runs.contains(where: { $0.devices.contains(name) }) {
-        checks.append(DoctorCheck(level: .warning, subject: subject, message: "no run tests on it"))
+        checks.append(DoctorCheck(level: .warning, subject: subject, message: "no run tests on it: add it to a run's devices, or remove it"))
       }
       checks.append(check(device, subject: subject, simulators: simulators, physicalDevices: physicalDevices))
     }
@@ -45,7 +45,7 @@ public enum Doctor {
         .split(separator: "\n").first.map(String.init) ?? ""
       let major = version.split(separator: " ").last?.split(separator: ".").first.flatMap { Int($0) } ?? 0
       guard major >= minimumXcode else {
-        return DoctorCheck(level: .failure, subject: "Xcode", message: "\(version): xct needs Xcode \(minimumXcode) or newer")
+        return DoctorCheck(level: .failure, subject: "Xcode", message: "\(version): xct needs Xcode \(minimumXcode) or newer; install it and select it with sudo xcode-select -s <path to Xcode.app>")
       }
       let schema = try ResultBundle.schemaVersion()
       _ = try Shell.capture(["xcresulttool", "get", "test-results", "tests", "--schema", "--schema-version", schema])
@@ -78,7 +78,7 @@ public enum Doctor {
         }
       case .physical(let udid):
         guard let entry = try physicalDevices.get().first(where: { $0.udid == udid }) else {
-          return DoctorCheck(level: .failure, subject: subject, message: "\(udid) is not paired with this Mac")
+          return DoctorCheck(level: .failure, subject: subject, message: "\(udid) is not paired with this Mac: pair it in Xcode > Window > Devices and Simulators, or fix the udid (xcrun devicectl list devices shows the paired ones)")
         }
         guard entry.platform == device.platform.rawValue else {
           return DoctorCheck(
@@ -86,7 +86,7 @@ public enum Doctor {
         }
         return DoctorCheck(
           level: entry.connected ? .ok : .warning, subject: subject,
-          message: entry.connected ? entry.name : "\(entry.name) is paired but not reachable now")
+          message: entry.connected ? entry.name : "\(entry.name) is paired but not reachable now: unlock it and keep it on this Mac's network, or test without it")
       }
     } catch {
       return DoctorCheck(level: .failure, subject: subject, message: "\(error)")
@@ -98,7 +98,7 @@ public enum Doctor {
     let (container, directory) = Schemes.location(of: run, in: root)
     let path = container.last.map(URL.init(fileURLWithPath:)) ?? directory
     guard FileManager.default.fileExists(atPath: path.path) else {
-      return DoctorCheck(level: .failure, subject: subject, message: "\(path.path) does not exist")
+      return DoctorCheck(level: .failure, subject: subject, message: "\(path.path) does not exist; paths are relative to \(XctConfig.fileName)")
     }
     do {
       let scheme: String

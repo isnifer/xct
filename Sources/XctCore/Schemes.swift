@@ -31,7 +31,7 @@ enum Schemes {
     if packages.count == 1 { return packages[0] }
     throw XctError.configuration(
       schemes.isEmpty
-        ? "no scheme found in \(directory.path)"
+        ? "no scheme found in \(directory.path): set the run's project, workspace or package to where the tests are"
         : "several schemes, name one in the run's scheme: \(schemes.joined(separator: ", "))")
   }
 }

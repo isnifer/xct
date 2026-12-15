@@ -17,7 +17,7 @@ public enum XctError: Error, Equatable, CustomStringConvertible {
       "\(file):\n" + problems.map { "  \($0)" }.joined(separator: "\n") + "\nxct doctor checks the whole configuration"
     case .tool(let command, let status, let output):
       "\(command) exited with \(status)" + (output.isEmpty ? "" : ":\n\(output)")
-    case .unexpectedOutput(let what): "xcodebuild wrote \(what); please report it with your Xcode version"
+    case .unexpectedOutput(let what): "xcodebuild wrote \(what), which xct does not know; report it with the Xcode version at https://github.com/isnifer/xct/issues"
     }
   }
 }

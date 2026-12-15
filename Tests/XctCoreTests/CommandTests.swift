@@ -67,6 +67,7 @@ struct CommandTests {
     #expect(changed.status == 1)
     #expect(changed.output.contains("FAIL SnapshotsTests/GreetingTests/testGreets()"))
     #expect(changed.output.contains(" Snapshots 1 failed"))
+    #expect(changed.output.contains("  hint: If the change is intended, run xct -u to rewrite the reference"))
 
     let updated = try xct(["-u"], in: "Snapshots")
     #expect(updated.status == 0)

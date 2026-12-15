@@ -50,7 +50,9 @@ public struct SimulatorCatalog: Decodable, Sendable {
       throw XctError.configuration(
         "no \(platform.rawValue)\(os.map { " " + $0 } ?? "") simulator runtime is installed"
           + (installed.isEmpty
-            ? "; install one in Xcode > Settings > Components" : "; installed: \(installed.joined(separator: ", "))"))
+            ? "" : "; installed: \(installed.joined(separator: ", "))")
+          + (os.map { "; install it with xcodebuild -downloadPlatform \(platform.rawValue) -buildVersion \($0), or set os to an installed one" }
+            ?? "; install one with xcodebuild -downloadPlatform \(platform.rawValue)"))
     }
     guard
       let (runtime, type) = candidates.lazy.compactMap({ runtime in
@@ -59,7 +61,7 @@ public struct SimulatorCatalog: Decodable, Sendable {
     else {
       let models = Set(candidates.flatMap { $0.supportedDeviceTypes.map(\.name) }).sorted()
       throw XctError.configuration(
-        "no \(platform.rawValue)\(os.map { " " + $0 } ?? "") runtime has the model \"\(model)\"; models: "
+        "no \(platform.rawValue)\(os.map { " " + $0 } ?? "") runtime has the model \"\(model)\"; set model to one of: "
           + models.joined(separator: ", "))
     }
     let runtimeName = "\(platform.rawValue) \(runtime.version)"

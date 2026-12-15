@@ -409,13 +409,13 @@ private func problems(_ json: String) -> [String] {
   }
 
   @Test func aMissingRuntimeOrModelIsNamed() {
-    #expect(throws: XctError.configuration("no tvOS simulator runtime is installed; install one in Xcode > Settings > Components")) {
+    #expect(throws: XctError.configuration("no tvOS simulator runtime is installed; install one with xcodebuild -downloadPlatform tvOS")) {
       try catalog.choose(platform: .tvOS, model: "Apple TV", os: nil, simulator: nil)
     }
-    #expect(throws: XctError.configuration("no iOS 9.0 simulator runtime is installed; installed: 18.3.1, 27.0, 27.2")) {
+    #expect(throws: XctError.configuration("no iOS 9.0 simulator runtime is installed; installed: 18.3.1, 27.0, 27.2; install it with xcodebuild -downloadPlatform iOS -buildVersion 9.0, or set os to an installed one")) {
       try catalog.choose(platform: .iOS, model: "iPhone 18", os: "9.0", simulator: nil)
     }
-    #expect(throws: XctError.configuration("no iOS 27 runtime has the model \"iPhone 16\"; models: iPad Air, iPhone 18, iPhone Duo")) {
+    #expect(throws: XctError.configuration("no iOS 27 runtime has the model \"iPhone 16\"; set model to one of: iPad Air, iPhone 18, iPhone Duo")) {
       try catalog.choose(platform: .iOS, model: "iPhone 16", os: "27", simulator: nil)
     }
   }

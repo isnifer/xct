@@ -9,12 +9,15 @@ public struct Issue: Codable, Equatable, Sendable {
   public let file: String?
   public let line: Int?
   public let column: Int?
+  /// What to do about it, when xct recognises the failure.
+  public var hint: String?
 
-  public init(message: String, file: String? = nil, line: Int? = nil, column: Int? = nil) {
+  public init(message: String, file: String? = nil, line: Int? = nil, column: Int? = nil, hint: String? = nil) {
     self.message = message
     self.file = file
     self.line = line
     self.column = column
+    self.hint = hint
   }
 }
 

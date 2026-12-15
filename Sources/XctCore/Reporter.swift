@@ -164,6 +164,7 @@ public final class TextReporter: Reporter {
       let place = [path, issue.line.map(String.init), issue.column.map(String.init)].compactMap { $0 }
       text += "\n" + style.dim("  ❯ ") + place.joined(separator: ":")
     }
+    if let hint = issue.hint { text += "\n" + style.yellow("  hint: ") + hint }
     return text
   }
 }

@@ -153,3 +153,13 @@ private func resource(_ name: String) throws -> Data {
     #expect(Snapshots.recordMode(update: false, environment: [:]) == nil)
   }
 }
+
+@Suite struct HintTests {
+  @Test func recognisedFailuresSayWhatToDo() {
+    #expect(Hints.hint(for: "Test exceeded execution time allowance of 1 minute")?.contains("execution time allowance") == true)
+    #expect(Hints.hint(for: "SecItemAdd failed: -34018")?.contains("host app") == true)
+    #expect(Hints.hint(for: "Snapshot does not match reference.")?.contains("xct -u") == true)
+    #expect(Hints.hint(for: "XCTAssertEqual failed") == nil)
+    #expect(Hints.annotate(Issue(message: "x", hint: "kept")).hint == "kept")
+  }
+}

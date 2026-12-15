@@ -88,7 +88,10 @@ public final class Runner {
       report.tests = live
       report.resultBundlePath = nil
       if !Interruption.isRequested, !(options.bail && live.contains { $0.status == .failed }) {
-        report.errors.append(Issue(message: "cannot read the result bundle, the report lists only what ran: \(error)"))
+        report.errors.append(
+          Issue(
+            message: "cannot read the result bundle, the report lists only what ran: \(error)",
+            hint: "The tests stopped before xcodebuild finished the result bundle. The log shows why."))
       }
     }
     report.snapshots = SnapshotSummary(report.tests)
@@ -98,8 +101,14 @@ public final class Runner {
     // xcodebuild exits nonzero for the tests the library failed for recording a snapshot; that is no error.
     if status != 0, failedBeforeSnapshots == 0 {
       let errors = Xcodebuild.errors(inLog: log)
-      report.errors += errors.isEmpty ? [Issue(message: "xcodebuild exited with \(status)")] : errors
+      report.errors += errors.isEmpty ? [Issue(message: "xcodebuild exited with \(status)", hint: "xct found no reason in its output. The log shows why.")] : errors
     }
+    report.tests = report.tests.map { test in
+      var annotated = test
+      annotated.issues = test.issues.map(Hints.annotate)
+      return annotated
+    }
+    report.errors = report.errors.map(Hints.annotate)
     report.outcome =
       if Interruption.isRequested { .interrupted }
       else if failed || !report.errors.isEmpty { .failed }
@@ -182,7 +191,7 @@ public final class Runner {
     guard status != 0 else { return true }
     var errors = (try? ResultBundle.buildErrors(at: bundle)) ?? []
     if errors.isEmpty { errors = Xcodebuild.errors(inLog: log) }
-    report.errors = errors.isEmpty ? [Issue(message: "xcodebuild exited with \(status)")] : errors
+    report.errors = (errors.isEmpty ? [Issue(message: "xcodebuild exited with \(status)", hint: "xct found no reason in its output. The log shows why.")] : errors).map(Hints.annotate)
     report.outcome = .buildFailed
     report.resultBundlePath = FileManager.default.fileExists(atPath: bundle.path) ? bundle.path : nil
     return false
