@@ -12,6 +12,17 @@ public protocol Reporter: AnyObject {
   func warn(_ message: String)
 }
 
+/// Reporters that report only at the end leave the live events alone.
+extension Reporter {
+  public func runStarted(name: String?, scheme: String, destination: String, slowTestThreshold: Double) {}
+  public func building() {}
+  public func testFinished(_ test: TestResult) {}
+  public func suiteFinished(target: String, suite: String) {}
+  public func runFinished(_ report: RunReport) {}
+  public func finished(_ reports: [RunReport]) {}
+  public func warn(_ message: String) { FileHandle.standardError.write(Data("xct: \(message)\n".utf8)) }
+}
+
 /// Colors only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on (https://no-color.org).
 public struct Style: Sendable {
   public let colors: Bool
@@ -181,18 +192,11 @@ public final class TextReporter: Reporter {
   }
 }
 
-/// One JSON document on standard output when every run is done, nothing before it.
+/// One JSON document when every run is done, nothing before it.
 public final class JSONReporter: Reporter {
   private let write: (String) -> Void
 
   public init(write: @escaping (String) -> Void = { print($0) }) { self.write = write }
-
-  public func runStarted(name: String?, scheme: String, destination: String, slowTestThreshold: Double) {}
-  public func building() {}
-  public func testFinished(_ test: TestResult) {}
-  public func suiteFinished(target: String, suite: String) {}
-  public func runFinished(_ report: RunReport) {}
-  public func warn(_ message: String) { FileHandle.standardError.write(Data("xct: \(message)\n".utf8)) }
 
   public func finished(_ reports: [RunReport]) {
     struct Document: Encodable {

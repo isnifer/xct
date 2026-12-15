@@ -49,17 +49,65 @@ struct Selection: ParsableArguments {
 }
 
 struct Output: ParsableArguments {
-  enum Kind: String, ExpressibleByArgument, CaseIterable { case `default`, verbose, json }
+  enum Kind: String, ExpressibleByArgument, CaseIterable {
+    case `default`, verbose, json, junit
+    case githubActions = "github-actions"
+  }
 
-  @Option(help: "default: a line per suite; verbose: a line per test; json: one JSON document on standard output.")
-  var reporter: Kind = .default
+  @Option(
+    help: """
+      default: a line per suite; verbose: a line per test; json: one JSON document; junit: JUnit XML; \
+      github-actions: failures as annotations. Repeat for several. On GitHub Actions, github-actions is added.
+      """)
+  var reporter: [Kind] = []
 
-  func make() -> Reporter {
-    switch reporter {
-    case .default: TextReporter(style: .detect(), verbose: false)
-    case .verbose: TextReporter(style: .detect(), verbose: true)
-    case .json: JSONReporter()
+  @Option(
+    name: .customLong("output-file"),
+    help: "Where a json or junit reporter writes instead of standard output, as <reporter>=<path>; repeatable.")
+  var outputFiles: [String] = []
+
+  func make() throws -> Reporter {
+    var files: [Kind: String] = [:]
+    for entry in outputFiles {
+      let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)
+      guard parts.count == 2, let kind = Kind(rawValue: parts[0]), kind == .json || kind == .junit else {
+        throw ValidationError("--output-file takes json=<path> or junit=<path>, not \(entry)")
+      }
+      files[kind] = parts[1]
     }
+    let environment = ProcessInfo.processInfo.environment
+    var kinds = reporter.isEmpty ? [Kind.default] : reporter
+    let toStandardOutput = kinds.filter { ($0 == .json || $0 == .junit) && files[$0] == nil }
+    if toStandardOutput.count > 1 {
+      throw ValidationError("json and junit cannot both write to standard output: give one an --output-file")
+    }
+    // Like vitest: annotations on GitHub Actions, unless a machine report owns standard output.
+    if environment["GITHUB_ACTIONS"] == "true", !kinds.contains(.githubActions), toStandardOutput.isEmpty {
+      kinds.append(.githubActions)
+    }
+    func writer(_ kind: Kind) -> (String) -> Void {
+      guard let path = files[kind] else { return { print($0) } }
+      return { text in
+        do { try (text + "\n").write(toFile: path, atomically: true, encoding: .utf8) } catch {
+          FileHandle.standardError.write(Data("xct: cannot write \(path): \(error.localizedDescription)\n".utf8))
+        }
+      }
+    }
+    // A machine report owns standard output: the human one goes to standard error.
+    let human: (String) -> Void =
+      toStandardOutput.isEmpty ? { print($0) } : { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+    let reporters: [Reporter] = kinds.map { kind in
+      switch kind {
+      case .default: TextReporter(style: .detect(), verbose: false, write: human)
+      case .verbose: TextReporter(style: .detect(), verbose: true, write: human)
+      case .json: JSONReporter(write: writer(.json))
+      case .junit: JUnitReporter(write: writer(.junit))
+      case .githubActions:
+        GitHubActionsReporter(
+          workspace: environment["GITHUB_WORKSPACE"] ?? FileManager.default.currentDirectoryPath)
+      }
+    }
+    return reporters.count == 1 ? reporters[0] : Reporters(reporters)
   }
 }
 
@@ -82,7 +130,7 @@ struct Run: ParsableCommand {
     Interruption.install()
     let plan = try withExitCodes { try selection.plan() }
     let (config, steps) = (plan.config, plan.steps)
-    let reporter = output.make()
+    let reporter = try output.make()
     let runner = Runner(root: config.directory, reporter: reporter, passthroughArguments: Selection.xcodebuildArgs)
     defer { runner.shutDownSimulators() }
     let reports = try runAll(
@@ -107,7 +155,7 @@ struct Watch: ParsableCommand {
     Interruption.install()
     let plan = try withExitCodes { try selection.plan() }
     let (config, steps) = (plan.config, plan.steps)
-    let reporter = output.make()
+    let reporter = try output.make()
     let runner = Runner(root: config.directory, reporter: reporter, passthroughArguments: Selection.xcodebuildArgs)
     defer { runner.shutDownSimulators() }
     let watcher = try withExitCodes { try FileWatcher(directory: config.directory) }

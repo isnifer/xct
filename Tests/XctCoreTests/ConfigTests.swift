@@ -479,3 +479,35 @@ private func problems(_ json: String) -> [String] {
       ])
   }
 }
+
+@Suite struct MachineReportTests {
+  let failed = TestResult(
+    id: "T/S/b()", target: "T", suite: "S", name: "b()", status: .failed, duration: 0.5,
+    issues: [Issue(message: "a < b, 100%\nsecond line", file: "/work/Tests/S.swift", line: 3, column: 7, hint: "do x")])
+  let skipped = TestResult(id: "T/S/c()", target: "T", suite: "S", name: "c()", status: .skipped, duration: 0, issues: [])
+  var report: RunReport {
+    RunReport(
+      name: "unit · mac", scheme: "S", destination: "macOS", outcome: .failed, buildDuration: 1, testDuration: 2,
+      tests: [failed, skipped], errors: [Issue(message: "xcodebuild exited with 65")], logPath: "", resultBundlePath: nil)
+  }
+
+  @Test func gitHubAnnotationsPointAtTheLine() {
+    var lines: [String] = []
+    GitHubActionsReporter(workspace: "/work") { lines.append($0) }.runFinished(report)
+    #expect(
+      lines == [
+        "::error file=Tests/S.swift,line=3,col=7,title=T/S/b()::a < b, 100%25%0Asecond line%0A%0Ahint: do x",
+        "::error title=unit · mac::xcodebuild exited with 65",
+      ])
+  }
+
+  @Test func junitIsWellFormedAndCountsEveryCase() throws {
+    var output = ""
+    JUnitReporter { output = $0 }.finished([report])
+    #expect(output.contains(#"<testsuites name="xct" tests="2" failures="1" errors="1" skipped="1" time="2.000">"#))
+    #expect(output.contains(#"<testcase classname="T.S" name="b()" time="0.500">"#))
+    #expect(output.contains(#"<failure message="a &lt; b, 100%">a &lt; b, 100%"#))
+    #expect(output.contains("<skipped/>"))
+    #expect(XMLParser(data: Data(output.utf8)).parse())
+  }
+}

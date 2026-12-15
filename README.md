@@ -107,6 +107,7 @@ xct --bail                        # stop at the first failed test
 xct -u                            # rewrite the snapshots that do not match
 xct --reporter verbose            # a line per test instead of per suite
 xct --reporter json               # one JSON document on standard output, nothing else
+xct --reporter default --reporter junit --output-file junit=report.xml   # JUnit XML for CI, human report too
 xct watch                         # run again on every file change
 xct list                          # print the identifiers of the tests
 xct doctor                        # check the configuration and this Mac
@@ -114,6 +115,12 @@ xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 ```
 
 Colors appear only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on.
+
+## CI
+
+On GitHub Actions xct adds `--reporter github-actions` by itself, as vitest does: every failure becomes an annotation on
+its line of the pull request. Other CI systems read JUnit: `--reporter junit --output-file junit=report.xml`. When a
+json or junit report writes to standard output, the human report moves to standard error.
 
 ## Hints
 

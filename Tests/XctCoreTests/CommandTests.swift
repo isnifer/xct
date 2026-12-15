@@ -133,6 +133,23 @@ struct CommandTests {
     #expect(failed.allSatisfy { ($0["issues"] as? [Any])?.isEmpty == false })
   }
 
+  @Test func junitGoesToItsFileAndTheHumanReportStays() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "xct-junit-\(UUID()).xml")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let result = try xct(
+      ["--run", "failing", "--reporter", "default", "--reporter", "junit", "--output-file", "junit=\(file.path)"],
+      in: "Sample")
+    #expect(result.status == 1)
+    #expect(result.output.contains("FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()"))
+    let xml = try Data(contentsOf: file)
+    #expect(XMLParser(data: xml).parse())
+    #expect(String(decoding: xml, as: UTF8.self).contains(#"name="testFailsOnPurpose()""#))
+  }
+
+  @Test func twoMachineReportsCannotShareStandardOutput() throws {
+    #expect(try xct(["--run", "sample", "--reporter", "json", "--reporter", "junit"], in: "Sample").status == 64)
+  }
+
   @Test func listPrintsIdentifiersOnly() throws {
     let result = try xct(["list", "--run", "sample", "Nested"], in: "Sample")
     #expect(result.status == 0)
