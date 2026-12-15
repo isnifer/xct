@@ -26,6 +26,7 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
    ```json
    {
      "$schema": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
+     "macs": { "mac": {} },
      "simulators": {
        "iphone": { "platform": "iOS", "model": "iPhone 17 Pro", "os": "26.2" }
      },
@@ -39,7 +40,8 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
    }
    ```
 
-   - `mac` is this Mac and needs no entry. A simulator has `platform`, `model` (the exact device type name from
+   - Every device is declared: this Mac under `macs` as `{}`, simulators under `simulators`, physical devices under
+     `physicalDevices`; one name, one device. A simulator has `platform`, `model` (the exact device type name from
      `simctl list devicetypes`), optional `os` and `simulator` name. A physical device has `platform` and `udid`.
    - Give a simulator its own `simulator` name when another tool or project uses simulators of the same model: xct
      then never shares one.
@@ -54,7 +56,7 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
 
 ## Run tests
 
-- `xct` runs every run on this Mac and its simulators. Narrow it with `--run <name>` and `--device <name>`
+- `xct` runs every run on its Macs and simulators. Narrow it with `--run <name>` and `--device <name>`
   (repeatable). Physical devices only when named with `--device` or with `--physical`: never test on one the user did
   not ask for.
 - `xct <text>…` runs only tests whose `Target/Suite/test()` contains one of the texts. `xct list [text…]` prints the

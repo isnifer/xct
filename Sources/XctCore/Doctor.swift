@@ -28,7 +28,7 @@ public enum Doctor {
     let physicalDevices = Result { try PhysicalDevices.load() }
     for (name, device) in config.devices.sorted(by: { $0.key < $1.key }) {
       let subject = "device \(name)"
-      if name != XctConfig.mac.name, !config.runs.contains(where: { $0.devices.contains(name) }) {
+      if !config.runs.contains(where: { $0.devices.contains(name) }) {
         checks.append(DoctorCheck(level: .warning, subject: subject, message: "no run tests on it"))
       }
       checks.append(check(device, subject: subject, simulators: simulators, physicalDevices: physicalDevices))

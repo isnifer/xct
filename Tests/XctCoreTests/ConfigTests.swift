@@ -20,6 +20,7 @@ private func problems(_ json: String) -> [String] {
       """
       {
         "$schema": "https://example.com/schema.json",
+        "macs": { "mac": {} },
         "simulators": {
           "ipad": { "platform": "iOS", "model": "iPad Pro 11-inch (M4)", "os": "26.2", "simulator": "Team iPad",
                     "settings": { "hardwareKeyboard": false, "passwordAutoFill": false } }
@@ -60,11 +61,12 @@ private func problems(_ json: String) -> [String] {
       problems(
         """
         {
+          "macs": { "mac": {}, "desk": { "platform": "macOS" } },
           "simulators": {
             "Pad": { "platform": "iOS", "model": "iPad" },
             "mac": { "platform": "iOS", "model": "x" },
             "none": { "platform": "iOS" },
-            "desk": { "platform": "macOS", "model": "x" },
+            "laptop": { "platform": "macOS", "model": "x" },
             "sim": { "platform": "iOS", "model": "iPhone", "color": "red" },
             "old": { "platform": "iOS", "model": "iPhone", "os": "latest" },
             "tv": { "platform": "tvOS", "model": "Apple TV" }
@@ -83,21 +85,22 @@ private func problems(_ json: String) -> [String] {
         }
         """) == [
           "extra is not a key of the configuration",
+          "macs.desk must be {}: this Mac takes no keys",
           "simulators.Pad must be lower case letters, digits and dashes, starting with a letter or a digit",
-          "simulators.desk.platform \"macOS\" is not a platform of a simulator: use one of iOS, tvOS, watchOS, visionOS",
-          "simulators.mac \"mac\" is this Mac and needs no entry",
+          "simulators.laptop.platform \"macOS\" is not a platform of a simulator: use one of iOS, tvOS, watchOS, visionOS",
+          "simulators.mac \"mac\" names another device too",
           "simulators.none.model is required: the device type, e.g. \"iPhone 17 Pro\"",
           "simulators.old.os \"latest\" is not a version like \"26.2\" or \"26\"",
           "simulators.sim.color is not a key of a simulator",
           "physicalDevices.nameless.udid is required: the identifier `xcrun devicectl list devices` shows",
           "physicalDevices.phone.model is not a key of a physical device",
-          "physicalDevices.tv \"tv\" names a simulator and a physical device",
+          "physicalDevices.tv \"tv\" names another device too",
           "runs[0].name must be lower case letters, digits and dashes, starting with a letter or a digit",
           "runs[0] takes one of project, workspace and package, not project and package",
-          "runs[0].devices[1] \"watch\" is not mac, a simulator or a physical device: Pad, desk, mac, nameless, none, old, phone, sim, tv",
+          "runs[0].devices[1] \"watch\" is not a device of macs, simulators or physicalDevices: Pad, desk, laptop, mac, nameless, none, old, phone, sim, tv",
           "runs[0].devices[2] \"mac\" is listed twice",
           "runs[1].workspace \"A.xcodeproj\" is not an .xcworkspace",
-          "runs[1].devices needs at least one of Pad, desk, mac, nameless, none, old, phone, sim, tv",
+          "runs[1].devices needs at least one of Pad, desk, laptop, mac, nameless, none, old, phone, sim, tv",
           "runs[2].xcodebuildArgs must be an array of strings",
         ])
   }
@@ -167,16 +170,17 @@ private func problems(_ json: String) -> [String] {
         ])
   }
 
-  @Test func runsAreRequiredAndMacNeedsNoEntry() throws {
+  @Test func runsAreRequiredAndEveryDeviceIsDeclared() {
     #expect(problems("{}") == ["runs needs at least one run, e.g. { \"name\": \"tests\", \"devices\": [\"mac\"] }"])
     #expect(problems("[]") == ["is not a JSON object"])
-    let config = try parse(#"{"runs": [{"name": "unit", "devices": ["mac"]}]}"#).get()
-    #expect(config.devices == ["mac": XctConfig.mac])
+    #expect(
+      problems(#"{"runs": [{"name": "unit", "devices": ["mac"]}]}"#)
+        == ["runs[0].devices[0] \"mac\" is not a device of macs, simulators or physicalDevices: "])
   }
 
   @Test func twoRunsCannotShareAName() {
     #expect(
-      problems(#"{"runs": [{"name": "a", "devices": ["mac"]}, {"name": "a", "devices": ["mac"]}]}"#)
+      problems(#"{"macs": {"mac": {}}, "runs": [{"name": "a", "devices": ["mac"]}, {"name": "a", "devices": ["mac"]}]}"#)
         == ["runs[1].name \"a\" names another run too"])
   }
 
@@ -198,6 +202,7 @@ private func problems(_ json: String) -> [String] {
   let config = try! parse(
     """
     {
+      "macs": { "mac": {} },
       "simulators": { "ipad": { "platform": "iOS", "model": "iPad" }, "tv": { "platform": "tvOS", "model": "Apple TV" } },
       "physicalDevices": { "living-room": { "platform": "tvOS", "udid": "1" } },
       "runs": [
@@ -262,6 +267,7 @@ private func problems(_ json: String) -> [String] {
   }
 
   @Test func simulatorsAndPhysicalDevicesHaveTheSameKeys() {
+    #expect((definitions["mac"] as? [String: Any])?["additionalProperties"] as? Bool == false)
     #expect(keys(definitions["simulator"]) == XctConfig.simulatorKeys)
     #expect(keys(definitions["physicalDevice"]) == XctConfig.physicalDeviceKeys)
   }

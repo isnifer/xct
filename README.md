@@ -34,13 +34,14 @@ mise run install    # builds a release xct into ~/.local/bin
 
 ## Configure
 
-`xct.config.json` at the root of the project names the simulators and physical devices the tests run on, besides this
-Mac, and the runs xct makes on them. The schema gives editors completion and checks; `xct doctor` checks the file and
+`xct.config.json` at the root of the project names every device the tests run on (Macs, simulators and physical
+devices) and the runs xct makes on them. The schema gives editors completion and checks; `xct doctor` checks the file and
 this Mac.
 
 ```json
 {
   "$schema": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
+  "macs": { "mac": {} },
   "simulators": {
     "iphone": { "platform": "iOS", "model": "iPhone 17 Pro", "os": "26.2" },
     "ipad": {
@@ -62,9 +63,9 @@ this Mac.
 }
 ```
 
-A run tests on three kinds of devices:
+A run tests on three kinds of devices, each declared under a name of your choice:
 
-- `mac`: this Mac. It needs no entry.
+- This Mac, under `macs`: `{}`.
 - A simulator, under `simulators`: `platform` (`iOS`, `tvOS`, `watchOS`, `visionOS`) and `model`, the device type as
   `xcrun simctl list devicetypes` names it. `os` picks the runtime (`"26"` or `"26.2"`, default the newest installed
   one that has the model). The schema suggests the models and versions of the newest Xcode at xct's release; `xct
@@ -92,7 +93,7 @@ Names of devices and runs are lower case letters, digits and dashes.
 ## Run
 
 ```sh
-xct                               # every run on this Mac and its simulators
+xct                               # every run on its Macs and simulators
 xct --run ui --device ipad        # some runs, some devices, physical ones included; repeat for more
 xct --run tv --physical           # also on the physical devices of the chosen runs
 xct Login Checkout/testPays       # only tests whose Target/Suite/test() contains one of these

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
   "title": "xct configuration",
-  "description": "The simulators and physical devices xct tests on, besides this Mac, and the test runs it makes on them. `xct doctor` checks this file against the machine.",
+  "description": "The Macs, simulators and physical devices xct tests on, and the test runs it makes on them. `xct doctor` checks this file against the machine.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,6 +12,16 @@
     "$schema": {
       "description": "This schema, for editors: https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
       "type": "string"
+    },
+    "macs": {
+      "description": "This Mac, under a name runs use, e.g. \"mac\": {}.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/deviceName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/mac"
+      }
     },
     "simulators": {
       "description": "Simulators by name. Runs name the devices they test on.",
@@ -49,17 +59,8 @@
       "pattern": "^[a-z0-9][a-z0-9-]*$"
     },
     "deviceName": {
-      "description": "A name for the command line: lower case letters, digits and dashes. \"mac\" is this Mac and is taken.",
-      "allOf": [
-        {
-          "$ref": "#/$defs/name"
-        },
-        {
-          "not": {
-            "const": "mac"
-          }
-        }
-      ]
+      "description": "A name for the command line: lower case letters, digits and dashes. One name, one device across macs, simulators and physicalDevices.",
+      "$ref": "#/$defs/name"
     },
     "devicePlatform": {
       "enum": [
@@ -68,6 +69,11 @@
         "watchOS",
         "visionOS"
       ]
+    },
+    "mac": {
+      "description": "This Mac. It takes no keys.",
+      "type": "object",
+      "additionalProperties": false
     },
     "simulator": {
       "type": "object",
@@ -431,7 +437,7 @@
           "minLength": 1
         },
         "devices": {
-          "description": "Devices to test on, one after another: \"mac\" for this Mac, or names of simulators and physical devices.",
+          "description": "Devices to test on, one after another: names from macs, simulators and physicalDevices.",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
