@@ -510,6 +510,11 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "slowTestThreshold": {
+          "description": "Milliseconds after which a passing test shows as slow, in yellow under its suite. Default 300, as in vitest; UI tests want more.",
+          "type": "integer",
+          "minimum": 1
         }
       },
       "allOf": [

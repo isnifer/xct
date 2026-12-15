@@ -89,6 +89,8 @@ A run builds one scheme and tests it on each of its `devices` in turn:
   configuration's directory.
 - `scheme`: optional when there is only one, or for the `<Package>-Package` scheme of a package.
 - `xcodebuildArgs`: more xcodebuild arguments, such as build settings.
+- `slowTestThreshold`: milliseconds after which a passing test shows as slow, in yellow under its suite; default 300,
+  as in vitest. UI tests want more.
 - `testEnvironment`: environment variables the tests see, e.g. `{ "SNAPSHOT_TESTING_RECORD": "all" }`. A run that
   records snapshots is then a run of its own, and nothing needs exporting.
 

@@ -1,7 +1,8 @@
 import Foundation
 
 public protocol Reporter: AnyObject {
-  func runStarted(name: String?, scheme: String, destination: String)
+  /// `slowTestThreshold`: seconds after which a passing test shows as slow.
+  func runStarted(name: String?, scheme: String, destination: String, slowTestThreshold: Double)
   func building()
   func testFinished(_ test: TestResult)
   func suiteFinished(target: String, suite: String)
@@ -50,6 +51,7 @@ public final class TextReporter: Reporter {
   private let write: (String) -> Void
   private var pending: [String: [TestResult]] = [:]
   private var order: [String] = []
+  private var slowTestThreshold = Double.infinity
 
   public init(
     style: Style, verbose: Bool, directory: String = FileManager.default.currentDirectoryPath,
@@ -61,7 +63,8 @@ public final class TextReporter: Reporter {
     self.write = write
   }
 
-  public func runStarted(name: String?, scheme: String, destination: String) {
+  public func runStarted(name: String?, scheme: String, destination: String, slowTestThreshold: Double) {
+    self.slowTestThreshold = slowTestThreshold
     let title = [name, scheme].compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
     write("\n\(style.badge("RUN", "44")) \(title.joined(separator: " · ")) \(style.dim("· \(destination)"))")
   }
@@ -70,7 +73,7 @@ public final class TextReporter: Reporter {
 
   public func testFinished(_ test: TestResult) {
     if verbose {
-      write(" \(mark(test.status)) \(test.id) \(style.dim(formatDuration(test.duration)))")
+      write(" \(mark(test.status)) \(test.id) \(duration(of: test))")
       return
     }
     let key = test.target + "/" + test.suite
@@ -141,12 +144,21 @@ public final class TextReporter: Reporter {
     guard let tests = pending.removeValue(forKey: key) else { return }
     order.removeAll { $0 == key }
     let failed = tests.filter { $0.status == .failed }
-    let duration = formatDuration(tests.reduce(0) { $0 + $1.duration })
+    let total = formatDuration(tests.reduce(0) { $0 + $1.duration })
     let summary = "\(tests.count) test\(tests.count == 1 ? "" : "s")" + (failed.isEmpty ? "" : style.red(" | \(failed.count) failed"))
     let status: TestStatus =
       !failed.isEmpty ? .failed : tests.allSatisfy { $0.status == .skipped } ? .skipped : .passed
-    write(" \(mark(status)) \(key) \(style.dim("("))\(summary)\(style.dim(")")) \(style.dim(duration))")
-    failed.forEach { write("   \(mark(.failed)) \($0.name) \(style.dim(formatDuration($0.duration)))") }
+    write(" \(mark(status)) \(key) \(style.dim("("))\(summary)\(style.dim(")")) \(style.dim(total))")
+    // Like vitest: the failed tests and the slow ones get a line of their own under the suite.
+    for test in tests where test.status == .failed || isSlow(test) {
+      write("   \(mark(test.status)) \(test.name) \(duration(of: test))")
+    }
+  }
+
+  private func isSlow(_ test: TestResult) -> Bool { test.status == .passed && test.duration > slowTestThreshold }
+
+  private func duration(of test: TestResult) -> String {
+    isSlow(test) ? style.yellow(formatDuration(test.duration)) : style.dim(formatDuration(test.duration))
   }
 
   private func mark(_ status: TestStatus) -> String {
@@ -175,7 +187,7 @@ public final class JSONReporter: Reporter {
 
   public init(write: @escaping (String) -> Void = { print($0) }) { self.write = write }
 
-  public func runStarted(name: String?, scheme: String, destination: String) {}
+  public func runStarted(name: String?, scheme: String, destination: String, slowTestThreshold: Double) {}
   public func building() {}
   public func testFinished(_ test: TestResult) {}
   public func suiteFinished(target: String, suite: String) {}

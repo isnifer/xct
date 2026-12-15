@@ -63,7 +63,7 @@ public struct XctConfig: Sendable {
   static let rootKeys: Set<String> = ["$schema", "macs", "simulators", "physicalDevices", "runs"]
   static let simulatorKeys: Set<String> = ["platform", "model", "os", "simulator", "settings"]
   static let physicalDeviceKeys: Set<String> = ["platform", "udid"]
-  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment"]
+  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment", "slowTestThreshold"]
 
   public struct Problems: Error { public let problems: [ConfigProblem] }
 
@@ -286,10 +286,19 @@ public struct XctConfig: Sendable {
       }
     }
 
+    var slowTestThreshold = TestRun.defaultSlowTestThreshold
+    if let value = entry["slowTestThreshold"] {
+      if CFGetTypeID(value as CFTypeRef) == CFNumberGetTypeID(), let milliseconds = value as? Int, milliseconds > 0 {
+        slowTestThreshold = milliseconds
+      } else {
+        fail("slowTestThreshold", "must be a whole number of milliseconds above 0")
+      }
+    }
+
     guard valid, let name else { return nil }
     return TestRun(
       name: name, container: container, scheme: string("scheme"), devices: runDevices, xcodebuildArgs: arguments,
-      testEnvironment: environment)
+      testEnvironment: environment, slowTestThreshold: slowTestThreshold)
   }
 }
 
@@ -332,4 +341,8 @@ public struct TestRun: Equatable, Sendable {
   public let xcodebuildArgs: [String]
   /// Environment variables the tests see; xct passes them to the test runner.
   public let testEnvironment: [String: String]
+  /// Milliseconds after which a passing test shows as slow.
+  public var slowTestThreshold = defaultSlowTestThreshold
+  /// vitest's default.
+  public static let defaultSlowTestThreshold = 300
 }

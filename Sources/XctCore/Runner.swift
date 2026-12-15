@@ -34,7 +34,9 @@ public final class Runner {
 
   public func run(_ run: TestRun, on device: Device, options: RunOptions) throws -> RunReport {
     let setup = try prepare(run, device)
-    reporter.runStarted(name: run.name, scheme: setup.scheme, destination: setup.destination.label)
+    reporter.runStarted(
+      name: run.name, scheme: setup.scheme, destination: setup.destination.label,
+      slowTestThreshold: Double(run.slowTestThreshold) / 1000)
     var report = RunReport(
       name: "\(run.name) · \(device.name)", scheme: setup.scheme, destination: setup.destination.label, outcome: .passed,
       buildDuration: 0, testDuration: 0, tests: [], errors: [], logPath: "", resultBundlePath: nil)
@@ -120,7 +122,9 @@ public final class Runner {
   /// The identifiers of every test of the scheme, after a build.
   public func list(_ run: TestRun, on device: Device) throws -> (report: RunReport?, identifiers: [String]) {
     let setup = try prepare(run, device)
-    reporter.runStarted(name: run.name, scheme: setup.scheme, destination: setup.destination.label)
+    reporter.runStarted(
+      name: run.name, scheme: setup.scheme, destination: setup.destination.label,
+      slowTestThreshold: Double(run.slowTestThreshold) / 1000)
     var report = RunReport(
       name: "\(run.name) · \(device.name)", scheme: setup.scheme, destination: setup.destination.label, outcome: .passed,
       buildDuration: 0, testDuration: 0, tests: [], errors: [], logPath: "", resultBundlePath: nil)
