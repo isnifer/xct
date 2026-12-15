@@ -216,3 +216,21 @@ private func resource(_ name: String) throws -> Data {
     #expect(coverage.meetsThreshold)
   }
 }
+
+@Suite struct WorkerSplitTests {
+  @Test func keepsSuitesWholeAndGivesTheLongestFirstToTheLeastLoadedWorker() {
+    let shards = Runner.split(
+      ["T/Slow/a()", "T/Slow/b()", "T/Mid/a()", "T/Fast/a()", "T/Fast/b()", "T/Fast/c()"], into: 2,
+      durations: ["T/Slow/a()": 50, "T/Slow/b()": 40, "T/Mid/a()": 60, "T/Fast/a()": 10, "T/Fast/b()": 10, "T/Fast/c()": 10])
+    #expect(shards == [["T/Slow/a()", "T/Slow/b()"], ["T/Mid/a()", "T/Fast/a()", "T/Fast/b()", "T/Fast/c()"]])
+  }
+
+  @Test func countsATestWithoutADurationAsTheMeanOfTheKnownOnes() {
+    let shards = Runner.split(["T/New/a()", "T/Old/a()", "T/Old/b()"], into: 2, durations: ["T/Old/a()": 3, "T/Old/b()": 1])
+    #expect(shards == [["T/Old/a()", "T/Old/b()"], ["T/New/a()"]])
+  }
+
+  @Test func usesNoMoreWorkersThanSuites() {
+    #expect(Runner.split(["T/Only/a()", "T/Only/b()"], into: 4, durations: [:]) == [["T/Only/a()", "T/Only/b()"]])
+  }
+}

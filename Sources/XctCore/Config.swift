@@ -63,7 +63,7 @@ public struct XctConfig: Sendable {
   static let rootKeys: Set<String> = ["$schema", "macs", "simulators", "physicalDevices", "runs"]
   static let simulatorKeys: Set<String> = ["platform", "model", "os", "simulator", "settings"]
   static let physicalDeviceKeys: Set<String> = ["platform", "udid"]
-  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment", "slowTestThreshold", "retry", "coverage"]
+  static let runKeys: Set<String> = ["name", "project", "workspace", "package", "scheme", "devices", "xcodebuildArgs", "testEnvironment", "slowTestThreshold", "retry", "workers", "coverage"]
 
   public struct Problems: Error { public let problems: [ConfigProblem] }
 
@@ -304,6 +304,15 @@ public struct XctConfig: Sendable {
       }
     }
 
+    var workers = 1
+    if let value = entry["workers"] {
+      if CFGetTypeID(value as CFTypeRef) == CFNumberGetTypeID(), let count = value as? Int, count >= 1 {
+        workers = count
+      } else {
+        fail("workers", "must be a whole number of simulators, 1 or more")
+      }
+    }
+
     var coverage = TestRun.Coverage()
     if let value = entry["coverage"] {
       if let object = value as? [String: Any] {
@@ -339,7 +348,8 @@ public struct XctConfig: Sendable {
     guard valid, let name else { return nil }
     return TestRun(
       name: name, container: container, scheme: string("scheme"), devices: runDevices, xcodebuildArgs: arguments,
-      testEnvironment: environment, slowTestThreshold: slowTestThreshold, retry: retry, coverage: coverage)
+      testEnvironment: environment, slowTestThreshold: slowTestThreshold, retry: retry, workers: workers,
+      coverage: coverage)
   }
 }
 
@@ -388,6 +398,8 @@ public struct TestRun: Equatable, Sendable {
   public static let defaultSlowTestThreshold = 300
   /// Attempts after a failure; a test that passes on one is flaky, not failed.
   public var retry = 0
+  /// Copies of each simulator that test at once, each with its share of the suites.
+  public var workers = 1
   public var coverage = Coverage()
 
   public struct Coverage: Equatable, Sendable {

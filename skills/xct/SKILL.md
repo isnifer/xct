@@ -68,6 +68,8 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
 - A failure xct recognises carries a `hint:` line (in JSON, the issue's `hint`): it says what to do. Follow it before
   digging into the log.
 - A flaky test (`↻`, passed on a retry) still needs a fix: find it with `xct --repeat 20 <test>`.
+- Speed: devices test at once. A long UI or snapshot run gets `"workers": N` (2 to 4 on a laptop): N copies of the
+  simulator split its suites by the last run's durations, so the first run with workers balances by count only.
 - Several agents may run xct at the same time: a second xct takes copies of busy simulators and its own build folder.
   A copy has only the settings of the configuration: put every setting the tests need there, never change one by hand.
   Never stop another agent's xct or its simulators.

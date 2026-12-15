@@ -93,7 +93,8 @@ public struct Destination: Sendable {
         + "which has only the settings of \(XctConfig.fileName), not ones changed by hand"
   }
 
-  public static func resolve(_ device: Device) throws -> Destination {
+  /// `taken`: simulators other workers of this run already test on; xct takes the next copy.
+  public static func resolve(_ device: Device, taken: Set<String> = []) throws -> Destination {
     switch device.kind {
     case .mac:
       return Destination(argument: "platform=macOS", label: "\(device.name) · macOS", simulatorToShutDown: nil)
@@ -109,14 +110,14 @@ public struct Destination: Sendable {
         case .existing(let udid, let name, let runtime, let booted):
           // This process booted it for an earlier run: still ours.
           let ours = Locks.holds("simulator \(udid)")
-          guard ours || (!booted && Locks.acquire("simulator \(udid)")) else { continue }
+          guard !taken.contains(udid), ours || (!booted && Locks.acquire("simulator \(udid)")) else { continue }
           do { try settings.apply(to: udid, booted: booted) } catch {
             _ = try? Shell.capture(["simctl", "shutdown", udid])
             throw error
           }
           return Destination(
             argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtime)", simulatorToShutDown: udid,
-            copyNote: copyNote(copy: copy, simulator: simulator ?? model, name: name))
+            copyNote: taken.isEmpty ? copyNote(copy: copy, simulator: simulator ?? model, name: name) : nil)
         case .create(let name, let deviceType, let runtime, let runtimeName):
           // Two processes may reach the same missing copy: the one holding its name creates it.
           guard Locks.acquire("new simulator \(runtime) \(name)") else { continue }
@@ -129,7 +130,7 @@ public struct Destination: Sendable {
           }
           return Destination(
             argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid,
-            copyNote: copyNote(copy: copy, simulator: simulator ?? model, name: name))
+            copyNote: taken.isEmpty ? copyNote(copy: copy, simulator: simulator ?? model, name: name) : nil)
         }
       }
       fatalError("unreachable: the copies never run out")

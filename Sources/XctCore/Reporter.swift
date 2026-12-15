@@ -63,11 +63,16 @@ public final class TextReporter: Reporter {
   private var pending: [String: [TestResult]] = [:]
   private var order: [String] = []
   private var slowTestThreshold = Double.infinity
+  /// The device, before each live line, when several devices test at once.
+  let tag: String?
+  /// The run testing now, repeated over its report when several devices test at once.
+  private var header = ""
 
   public init(
-    style: Style, verbose: Bool, directory: String = FileManager.default.currentDirectoryPath,
+    style: Style, verbose: Bool, directory: String = FileManager.default.currentDirectoryPath, tag: String? = nil,
     write: @escaping (String) -> Void = { print($0) }
   ) {
+    self.tag = tag
     self.style = style
     self.verbose = verbose
     self.directory = directory
@@ -77,14 +82,17 @@ public final class TextReporter: Reporter {
   public func runStarted(name: String?, scheme: String, destination: String, slowTestThreshold: Double) {
     self.slowTestThreshold = slowTestThreshold
     let title = [name, scheme].compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-    write("\n\(style.badge("RUN", "44")) \(title.joined(separator: " · ")) \(style.dim("· \(destination)"))")
+    header = "\(title.joined(separator: " · ")) \(style.dim("· \(destination)"))"
+    write("\n\(style.badge("RUN", "44")) \(header)")
   }
 
-  public func building() { write(style.dim(" building for testing…")) }
+  public func building() { write(style.dim(" \(prefix)building for testing…")) }
+
+  private var prefix: String { tag.map { "\(style.bold($0)) " } ?? "" }
 
   public func testFinished(_ test: TestResult) {
     if verbose {
-      write(" \(mark(test.status)) \(test.id) \(duration(of: test))")
+      write(" \(mark(test.status)) \(prefix)\(test.id) \(duration(of: test))")
       return
     }
     let key = test.target + "/" + test.suite
@@ -101,6 +109,11 @@ public final class TextReporter: Reporter {
   public func runFinished(_ report: RunReport) {
     order.forEach(flush)
     order = []
+    // One write, so the report of a device that finished is not cut by the live lines of another.
+    var block: [String] = []
+    let write = { block.append($0) }
+    defer { if !block.isEmpty { self.write(block.joined(separator: "\n")) } }
+    if tag != nil { write("\n\(style.badge("END", "44")) \(header)") }
     if report.outcome == .buildFailed {
       write("\n\(style.badge("BUILD FAILED", "41")) \(report.scheme)")
       report.errors.forEach { write(" \(style.red("×")) \(describe($0))") }
@@ -178,12 +191,15 @@ public final class TextReporter: Reporter {
   private func flush(_ key: String) {
     guard let tests = pending.removeValue(forKey: key) else { return }
     order.removeAll { $0 == key }
+    var lines: [String] = []
+    let write = { lines.append($0) }
+    defer { self.write(lines.joined(separator: "\n")) }
     let failed = tests.filter { $0.status == .failed }
     let total = formatDuration(tests.reduce(0) { $0 + $1.duration })
     let summary = "\(tests.count) test\(tests.count == 1 ? "" : "s")" + (failed.isEmpty ? "" : style.red(" | \(failed.count) failed"))
     let status: TestStatus =
       !failed.isEmpty ? .failed : tests.allSatisfy { $0.status == .skipped } ? .skipped : .passed
-    write(" \(mark(status)) \(key) \(style.dim("("))\(summary)\(style.dim(")")) \(style.dim(total))")
+    write(" \(mark(status)) \(prefix)\(key) \(style.dim("("))\(summary)\(style.dim(")")) \(style.dim(total))")
     // Like vitest: the failed tests and the slow ones get a line of their own under the suite.
     for test in tests where test.status == .failed || isSlow(test) {
       write("   \(mark(test.status)) \(test.name) \(duration(of: test))")

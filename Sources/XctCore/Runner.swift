@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct RunOptions: Sendable {
   /// Test identifiers to run: a test runs when its `Target/Suite/test()` contains any of them.
@@ -44,6 +45,9 @@ public final class Runner {
   /// The arguments after `--` on the command line, for every xcodebuild call.
   let passthroughArguments: [String]
   private var simulatorsToShutDown: [String] = []
+  /// Devices test at once, but the builds of one xct take turns: they share the build folder, and xcodebuild already
+  /// uses every core.
+  private static let buildTurn = Mutex(())
 
   public init(root: URL, reporter: Reporter, passthroughArguments: [String] = []) {
     self.root = root
@@ -63,64 +67,103 @@ public final class Runner {
 
     guard try build(setup, into: &report) else { return report }
 
-    var onlyTesting: [String] = []
+    var selected: [String]?
     if !options.filters.isEmpty {
-      let selected = TestEnumeration.select(try enumerate(setup), matching: options.filters)
-      guard !selected.isEmpty else {
+      let matching = TestEnumeration.select(try enumerate(setup), matching: options.filters)
+      guard !matching.isEmpty else {
         report.outcome = options.passWithNoTests ? .passed : .noTests
         return report
       }
-      // One argument per test: the response file form (`-only-testing @file`) exists only since Xcode 27.
-      onlyTesting = selected.map { "-only-testing:\($0)" }
+      selected = matching
+    }
+    // Workers: copies of the simulator, each testing its share of the suites. nil tests the whole scheme.
+    var shards: [[String]?] = [selected]
+    var destinations = [setup.destination]
+    if case .simulator = device.kind, run.workers > 1 {
+      shards = Self.split(try selected ?? enumerate(setup), into: run.workers, durations: Timings.load(of: setup.timings))
+      while destinations.count < shards.count {
+        let next = try Destination.resolve(device, taken: Set(destinations.compactMap(\.simulatorToShutDown)))
+        if let udid = next.simulatorToShutDown, !simulatorsToShutDown.contains(udid) { simulatorsToShutDown.append(udid) }
+        destinations.append(next)
+      }
     }
 
     let bundle = setup.artifacts.appending(path: "test.xcresult")
     let log = setup.artifacts.appending(path: "test.log")
     report.logPath = log.path
     report.resultBundlePath = bundle.path
-    var live: [TestResult] = []
     var testEnvironment = run.testEnvironment
     if let mode = Snapshots.recordMode(update: options.updateSnapshots) { testEnvironment[Snapshots.recordVariable] = mode }
+    let (workShards, workDestinations, environment, single) = (shards, destinations, testEnvironment, shards.count == 1)
+    let live = Mutex<[TestResult]>([])
+    let statuses = Mutex<[Int32]>([])
+    let failure = Mutex<(any Error)?>(nil)
+    let stop = Atomic<Bool>(false)
+    let reporting = Mutex(())
+    // Used under `reporting` only.
+    nonisolated(unsafe) let reporter = self.reporter
     let started = Date()
-    let status = try Xcodebuild.run(
-      .init(
-        arguments: ["test-without-building"] + setup.arguments + onlyTesting
-          + options.iterationArguments(retry: run.retry) + ["-resultBundlePath", bundle.path],
-        directory: setup.directory, log: log, testEnvironment: testEnvironment),
-      stream: setup.artifacts.appending(path: "test-stream.json"), warn: reporter.warn
-    ) { event in
-      switch event {
-      case .testFinished(let test):
-        // Each attempt of a retried test finishes; bail only when the last allowed attempt failed.
-        let attempts = live.count { $0.id == test.id } + 1
-        live.removeAll { $0.id == test.id }
-        live.append(test)
-        reporter.testFinished(test)
-        let lastAttempt = options.repeatCount != nil || attempts > (options.retry ?? run.retry)
-        return options.bail && test.status == .failed && lastAttempt
-      case .suiteFinished(let target, let suite):
-        reporter.suiteFinished(target: target, suite: suite)
-        return false
-      case .other:
-        return false
+    DispatchQueue.concurrentPerform(iterations: shards.count) { index in
+      var arguments = setup.arguments
+      if let at = arguments.firstIndex(of: "-destination") { arguments[at + 1] = workDestinations[index].argument }
+      // One argument per test: the response file form (`-only-testing @file`) exists only since Xcode 27.
+      let onlyTesting = workShards[index].map { $0.map { "-only-testing:\($0)" } } ?? []
+      let name = single ? "test" : "test-\(index + 1)"
+      do {
+        let status = try Xcodebuild.run(
+          .init(
+            arguments: ["test-without-building"] + arguments + onlyTesting
+              + options.iterationArguments(retry: run.retry)
+              + ["-resultBundlePath", setup.artifacts.appending(path: "\(name).xcresult").path],
+            directory: setup.directory, log: setup.artifacts.appending(path: "\(name).log"),
+            testEnvironment: environment),
+          stream: setup.artifacts.appending(path: "\(name)-stream.json"),
+          warn: { message in reporting.withLock { _ in reporter.warn(message) } }
+        ) { event in
+          switch event {
+          case .testFinished(let test):
+            // Each attempt of a retried test finishes; bail only when the last allowed attempt failed.
+            let attempts = live.withLock { live in
+              let attempts = live.count { $0.id == test.id } + 1
+              live.removeAll { $0.id == test.id }
+              live.append(test)
+              return attempts
+            }
+            reporting.withLock { _ in reporter.testFinished(test) }
+            let lastAttempt = options.repeatCount != nil || attempts > (options.retry ?? run.retry)
+            if options.bail && test.status == .failed && lastAttempt { stop.store(true, ordering: .relaxed) }
+          case .suiteFinished(let target, let suite):
+            reporting.withLock { _ in reporter.suiteFinished(target: target, suite: suite) }
+          case .other:
+            break
+          }
+          return stop.load(ordering: .relaxed)
+        }
+        statuses.withLock { $0.append(status) }
+      } catch {
+        failure.withLock { $0 = $0 ?? error }
       }
     }
+    if let error = failure.withLock({ $0 }) { throw error }
+    let status = statuses.withLock { $0.first { $0 != 0 } ?? 0 }
     report.testDuration = Date().timeIntervalSince(started)
+    if !single { try Self.merge(shards: shards.count, labels: destinations.map { $0.label }, in: setup.artifacts) }
 
     do {
       report.tests = try ResultBundle.tests(at: bundle)
     } catch {
       // A stopped or crashed session can leave no readable bundle: the live stream is all there is, and the report
       // says so.
-      report.tests = live
+      report.tests = live.withLock { $0 }
       report.resultBundlePath = nil
-      if !Interruption.isRequested, !(options.bail && live.contains { $0.status == .failed }) {
+      if !Interruption.isRequested, !(options.bail && report.tests.contains { $0.status == .failed }) {
         report.errors.append(
           Issue(
             message: "cannot read the result bundle, the report lists only what ran: \(error)",
             hint: "The tests stopped before xcodebuild finished the result bundle. The log shows why."))
       }
     }
+    Timings.save(report.tests, of: setup.timings)
     if coverage, let bundle = report.resultBundlePath {
       do {
         let measured = try CoverageReport.read(
@@ -189,6 +232,8 @@ public final class Runner {
     /// The container, scheme, destination and the run's own xcodebuild arguments.
     let arguments: [String]
     let artifacts: URL
+    /// The durations of the tests in the last runs of this run on this device, for splitting the suites.
+    let timings: URL
   }
 
   private func prepare(_ run: TestRun, _ device: Device, coverage: Bool) throws -> Setup {
@@ -207,7 +252,8 @@ public final class Runner {
     return Setup(
       scheme: scheme, destination: destination, directory: directory,
       arguments: arguments + buildFolder(of: ([directory.path] + container).joined(separator: " "), arguments: arguments),
-      artifacts: artifacts)
+      artifacts: artifacts,
+      timings: Self.artifactsDirectory(root: root, run: "timings").appending(path: "\(run.name)-\(device.name).json"))
   }
 
   /// The standard DerivedData when no other xct builds this project, else a folder of this copy in xct's caches, reused
@@ -227,10 +273,12 @@ public final class Runner {
     let bundle = setup.artifacts.appending(path: "build.xcresult")
     let log = setup.artifacts.appending(path: "build.log")
     let started = Date()
-    let status = try Xcodebuild.run(
-      .init(
-        arguments: ["build-for-testing"] + setup.arguments + ["-resultBundlePath", bundle.path],
-        directory: setup.directory, log: log))
+    let status = try Self.buildTurn.withLock { _ in
+      try Xcodebuild.run(
+        .init(
+          arguments: ["build-for-testing"] + setup.arguments + ["-resultBundlePath", bundle.path],
+          directory: setup.directory, log: log))
+    }
     report.buildDuration = Date().timeIntervalSince(started)
     report.logPath = log.path
     if Interruption.isRequested {
@@ -259,6 +307,44 @@ public final class Runner {
       throw XctError.tool(command: "xcodebuild -enumerate-tests", status: status, output: errors + "\nlog: \(log.path)")
     }
     return try TestEnumeration.identifiers(from: Data(contentsOf: output))
+  }
+
+  /// The suites (a test's identifier without its last part) split between `workers` shards, the longest first, each to
+  /// the shard with the least time so far, as vitest sequences files by their cached durations. A test without a
+  /// duration counts as the mean of the known ones.
+  static func split(_ identifiers: [String], into workers: Int, durations: [String: Double]) -> [[String]] {
+    let suites = Dictionary(grouping: identifiers) { $0.split(separator: "/").dropLast().joined(separator: "/") }
+    let known = identifiers.compactMap { durations[$0] }
+    let unknown = known.isEmpty ? 1 : known.reduce(0, +) / Double(known.count)
+    let weighed: [(suite: String, tests: [String], time: Double)] = suites.map { suite, tests in
+      (suite, tests, tests.reduce(0.0) { $0 + (durations[$1] ?? unknown) })
+    }.sorted { $0.time == $1.time ? $0.suite < $1.suite : $0.time > $1.time }
+    var shards = Array(repeating: (tests: [String](), time: 0.0), count: min(workers, suites.count))
+    for (_, tests, time) in weighed {
+      let lightest = shards.indices.min { shards[$0].time < shards[$1].time }!
+      shards[lightest].tests += tests
+      shards[lightest].time += time
+    }
+    return shards.map(\.tests)
+  }
+
+  /// The workers' result bundles merged into test.xcresult and their logs into test.log, so the rest of the report reads
+  /// one run.
+  private static func merge(shards: Int, labels: [String], in artifacts: URL) throws {
+    let bundles = (1...shards).map { artifacts.appending(path: "test-\($0).xcresult") }
+      .filter { FileManager.default.fileExists(atPath: $0.path) }
+    let bundle = artifacts.appending(path: "test.xcresult")
+    if bundles.count == 1 {
+      try FileManager.default.moveItem(at: bundles[0], to: bundle)
+    } else if bundles.count > 1 {
+      _ = try Shell.capture(["xcresulttool", "merge", "--output-path", bundle.path] + bundles.map(\.path))
+    }
+    var log = Data()
+    for (index, label) in labels.enumerated() {
+      log += Data("==== worker \(index + 1): \(label)\n".utf8)
+      log += (try? Data(contentsOf: artifacts.appending(path: "test-\(index + 1).log"))) ?? Data()
+    }
+    try log.write(to: artifacts.appending(path: "test.log"))
   }
 
   /// `~/Library/Caches/xct/<root>-<hash>/<run>`: the last run's logs and result bundles, replaced by the next run.

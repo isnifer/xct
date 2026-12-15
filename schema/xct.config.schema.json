@@ -525,6 +525,11 @@
           "type": "integer",
           "minimum": 0
         },
+        "workers": {
+          "description": "Copies of each simulator that test at once, as vitest's maxWorkers: xct splits the suites between them by the durations of the last run, each copy with the device's settings. On a Mac or a physical device the tests run in one process.",
+          "type": "integer",
+          "minimum": 1
+        },
         "coverage": {
           "description": "Line coverage, as vitest's coverage: measured with `--coverage` or `enabled`; below `lines` percent the run fails.",
           "type": "object",

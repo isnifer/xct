@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+import Synchronization
 import XctCore
 
 @main
@@ -12,7 +13,7 @@ struct XCT: ParsableCommand {
       passed, 1 a test failed or none matched, 2 the build failed, 64 bad usage, 70 a tool failed, 78 bad \
       configuration, 130 interrupted.
       """,
-    version: "0.13.1",
+    version: "0.14.0",
     subcommands: [Run.self, Watch.self, List.self, Doctor.self],
     defaultSubcommand: Run.self)
 
@@ -72,7 +73,8 @@ struct Output: ParsableArguments {
     help: "Where a json or junit reporter writes instead of standard output, as <reporter>=<path>; repeatable.")
   var outputFiles: [String] = []
 
-  func make() throws -> Reporter {
+  /// `tag`: the device, before the live lines, when several devices test at once.
+  func make(tag: String? = nil) throws -> Reporter {
     var files: [Kind: String] = [:]
     for entry in outputFiles {
       let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)
@@ -92,7 +94,7 @@ struct Output: ParsableArguments {
       kinds.append(.githubActions)
     }
     func writer(_ kind: Kind) -> (String) -> Void {
-      guard let path = files[kind] else { return { print($0) } }
+      guard let path = files[kind] else { return { text in outputTurn.withLock { _ in print(text) } } }
       return { text in
         do { try (text + "\n").write(toFile: path, atomically: true, encoding: .utf8) } catch {
           FileHandle.standardError.write(Data("xct: cannot write \(path): \(error.localizedDescription)\n".utf8))
@@ -101,11 +103,13 @@ struct Output: ParsableArguments {
     }
     // A machine report owns standard output: the human one goes to standard error.
     let human: (String) -> Void =
-      toStandardOutput.isEmpty ? { print($0) } : { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+      toStandardOutput.isEmpty
+      ? { text in outputTurn.withLock { _ in print(text) } }
+      : { text in outputTurn.withLock { _ in FileHandle.standardError.write(Data((text + "\n").utf8)) } }
     let reporters: [Reporter] = kinds.map { kind in
       switch kind {
-      case .default: TextReporter(style: .detect(), verbose: false, write: human)
-      case .verbose: TextReporter(style: .detect(), verbose: true, write: human)
+      case .default: TextReporter(style: .detect(), verbose: false, tag: tag, write: human)
+      case .verbose: TextReporter(style: .detect(), verbose: true, tag: tag, write: human)
       case .json: JSONReporter(write: writer(.json))
       case .junit: JUnitReporter(write: writer(.junit))
       case .githubActions:
@@ -150,10 +154,9 @@ struct Run: ParsableCommand {
     let plan = try withExitCodes { try selection.plan() }
     let (config, steps) = (plan.config, plan.steps)
     let reporter = try output.make()
-    let runner = Runner(root: config.directory, reporter: reporter, passthroughArguments: Selection.xcodebuildArgs)
-    defer { runner.shutDownSimulators() }
-    let reports = try runAll(
-      steps, runner: runner, reporter: reporter,
+    let lanes = try Lanes(steps: steps, root: config.directory, output: output)
+    defer { lanes.shutDownSimulators() }
+    let reports = try lanes.runAll(
       options: RunOptions(
         filters: Selection.split(filters), bail: bail, passWithNoTests: passWithNoTests, updateSnapshots: update,
         retry: retry, repeatCount: repeatCount, coverage: coverage))
@@ -177,8 +180,8 @@ struct Watch: ParsableCommand {
     let plan = try withExitCodes { try selection.plan() }
     let (config, steps) = (plan.config, plan.steps)
     let reporter = try output.make()
-    let runner = Runner(root: config.directory, reporter: reporter, passthroughArguments: Selection.xcodebuildArgs)
-    defer { runner.shutDownSimulators() }
+    let lanes = try Lanes(steps: steps, root: config.directory, output: output)
+    defer { lanes.shutDownSimulators() }
     let watcher = try withExitCodes { try FileWatcher(directory: config.directory) }
     let keys = Keys()
     defer { keys.restore() }
@@ -187,7 +190,7 @@ struct Watch: ParsableCommand {
     var options = all
     func say(_ text: String) { FileHandle.standardError.write(Data("\(text)\n".utf8)) }
     while true {
-      let reports = try runAll(steps, runner: runner, reporter: reporter, options: options)
+      let reports = try lanes.runAll(options: options)
       reporter.finished(reports)
       // A file change after `u` runs the plain way again.
       options.updateSnapshots = false
@@ -279,17 +282,53 @@ struct Doctor: ParsableCommand {
   }
 }
 
-private func runAll(
-  _ steps: [(run: TestRun, device: Device)], runner: Runner, reporter: Reporter, options: RunOptions
-) throws -> [RunReport] {
-  var reports: [RunReport] = []
-  for (run, device) in steps {
-    let report = try withExitCodes { try runner.run(run, on: device, options: options) }
-    reporter.runFinished(report)
-    reports.append(report)
-    if report.outcome == .interrupted || (options.bail && report.outcome != .passed) { break }
+/// Every line of output whole: devices test at once.
+private let outputTurn = Mutex(())
+
+/// One lane per device: lanes test at once, each runs its device's steps in the order of the configuration, like
+/// vitest's files in workers. A lane keeps its runner, and so its simulator, across the cycles of watch. Unchecked:
+/// a lane's runner and reporter are used by the lane's own thread only, and what lanes share is behind Mutex and Atomic.
+private final class Lanes: @unchecked Sendable {
+  let steps: [(run: TestRun, device: Device)]
+  let lanes: [(runner: Runner, reporter: Reporter, steps: [Int])]
+
+  init(steps: [(run: TestRun, device: Device)], root: URL, output: Output) throws {
+    self.steps = steps
+    let groups = Dictionary(grouping: steps.indices) { steps[$0].device.name }.values.sorted { $0[0] < $1[0] }
+    lanes = try groups.map { indices in
+      let reporter = try output.make(tag: groups.count > 1 ? steps[indices[0]].device.name : nil)
+      let runner = Runner(root: root, reporter: reporter, passthroughArguments: Selection.xcodebuildArgs)
+      return (runner, reporter, indices)
+    }
   }
-  return reports
+
+  func shutDownSimulators() { lanes.forEach { $0.runner.shutDownSimulators() } }
+
+  /// The reports in the order of the steps. An interruption, or a failure with `--bail`, lets no lane start another
+  /// step; the steps already testing finish.
+  func runAll(options: RunOptions) throws -> [RunReport] {
+    let reports = Mutex<[Int: RunReport]>([:])
+    let failure = Mutex<(any Error)?>(nil)
+    let stop = Atomic<Bool>(false)
+    DispatchQueue.concurrentPerform(iterations: lanes.count) { index in
+      let lane = lanes[index]
+      for step in lane.steps where !stop.load(ordering: .relaxed) {
+        do {
+          let report = try withExitCodes { try lane.runner.run(steps[step].run, on: steps[step].device, options: options) }
+          lane.reporter.runFinished(report)
+          reports.withLock { $0[step] = report }
+          if report.outcome == .interrupted || (options.bail && report.outcome != .passed) {
+            stop.store(true, ordering: .relaxed)
+          }
+        } catch {
+          failure.withLock { $0 = $0 ?? error }
+          stop.store(true, ordering: .relaxed)
+        }
+      }
+    }
+    if let error = failure.withLock({ $0 }) { throw error }
+    return reports.withLock { $0.sorted { $0.key < $1.key }.map(\.value) }
+  }
 }
 
 /// Configuration errors exit with 78 (EX_CONFIG), failing tools with 70 (EX_SOFTWARE), each with its message.

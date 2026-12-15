@@ -85,7 +85,7 @@ A run tests on three kinds of devices, each declared under a name of your choice
 - A physical device, under `physicalDevices`: `platform` and `udid`, as `xcrun devicectl list devices` shows it. Bare
   `xct` never tests on one, since someone may be using it: name it with `--device`, or add `--physical`.
 
-A run builds one scheme and tests it on each of its `devices` in turn:
+A run builds one scheme and tests it on each of its `devices`:
 
 - `project`, `workspace` or `package` (the directory of a Swift package), relative to the configuration; none: the
   configuration's directory.
@@ -93,6 +93,10 @@ A run builds one scheme and tests it on each of its `devices` in turn:
 - `xcodebuildArgs`: more xcodebuild arguments, such as build settings.
 - `retry`: attempts after a failure, as vitest's `retry`; a test that passes on one is reported flaky. `--retry`
   overrides it.
+- `workers`: copies of each simulator that test at once, as vitest's `maxWorkers`; default 1. xct splits the suites
+  between them, a suite never split, by the durations of the last run (the longest suite first, each to the copy with
+  the least time so far), and merges their result bundles into one report. Each copy gets the device's settings. On a
+  Mac or a physical device the tests run in one process.
 - `coverage`: `{ "enabled": true, "lines": 80, "targets": ["Kit"] }`. Line coverage is measured with `--coverage` or
   `enabled`; below `lines` percent the run fails, as with vitest's thresholds. `targets` default to every target that
   is not a test target.
@@ -138,6 +142,14 @@ A failure xct recognises gets a `hint:` line under it, and `hint` in the JSON re
 its execution time allowance, a Keychain refused for a missing entitlement, a changed snapshot, a device xcodebuild
 cannot see. Configuration problems and `xct doctor` name the fix in the message itself.
 
+## Speed
+
+- Devices test at once, each in its own lane: a lane runs its device's runs in the order of the configuration. The live
+  lines carry the device's name, and each run's report follows when it ends, under `END`. The builds of one xct take
+  turns, since they share the build folder and xcodebuild already uses every core; the tests overlap.
+- `workers` splits a run's suites between copies of the simulator.
+- Simulators stay booted between the runs of one xct and go down when it ends; watch keeps them up.
+
 ## Several xct at once
 
 Two agents or terminals can run xct on one Mac at the same time. Each xct holds its simulators and its build folder
@@ -178,7 +190,8 @@ With several runs or devices the worst status wins.
 
 1. `xcodebuild build-for-testing` with a result bundle. Build errors come from `xcresulttool get build-results`.
 2. With filters: `xcodebuild test-without-building -enumerate-tests`, then an `-only-testing` for each matching test.
-3. `xcodebuild test-without-building` with a result bundle and a result stream. The live lines come from the result
+3. `xcodebuild test-without-building` with a result bundle and a result stream, once per worker with its suites as
+   `-only-testing`; `xcresulttool merge` joins the workers' bundles. The live lines come from the result
    stream; the final report and the exit status come from `xcresulttool get test-results tests`, whose JSON schema
    Apple documents and versions (xct pins schema 0.3.0). The result stream format is not documented: if a newer Xcode
    changes it, xct warns once and drops the live lines, the final report stays right.

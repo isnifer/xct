@@ -83,7 +83,7 @@ private func problems(_ json: String) -> [String] {
             { "name": "ws", "devices": ["mac"], "xcodebuildArgs": "A=1" },
             { "name": "env", "devices": ["mac"], "testEnvironment": { "1A": "x" } },
             { "name": "env2", "devices": ["mac"], "testEnvironment": { "A": 1 } },
-            { "name": "slow", "devices": ["mac"], "slowTestThreshold": 0, "retry": -1 },
+            { "name": "slow", "devices": ["mac"], "slowTestThreshold": 0, "retry": -1, "workers": 0 },
             { "name": "cov", "devices": ["mac"], "coverage": { "enabled": 1, "lines": 120, "targets": [], "branches": 5 } }
           ],
           "extra": 1
@@ -111,6 +111,7 @@ private func problems(_ json: String) -> [String] {
           "runs[4].testEnvironment must be an object of strings",
           "runs[5].slowTestThreshold must be a whole number of milliseconds above 0",
           "runs[5].retry must be a whole number of attempts, 0 or more",
+          "runs[5].workers must be a whole number of simulators, 1 or more",
           "runs[6].coverage.branches is not a coverage option: use enabled, lines, targets",
           "runs[6].coverage.enabled must be true or false",
           "runs[6].coverage.lines must be a percent from 0 to 100",
@@ -452,6 +453,32 @@ private func problems(_ json: String) -> [String] {
     #expect(!FileWatcher.isIgnored("/work/Sources/App/View.swift"))
   }
 
+  @Test func aDeviceTestingNextToOthersTagsItsLinesAndRepeatsItsRunOverItsReport() {
+    var lines: [String] = []
+    let reporter = TextReporter(style: Style(colors: false), verbose: false, tag: "ipad") { lines.append($0) }
+    let passed = TestResult(id: "T/S/a()", target: "T", suite: "S", name: "a()", status: .passed, duration: 0.1, issues: [])
+    reporter.runStarted(name: "ui", scheme: "App", destination: "ipad · iOS 27.0", slowTestThreshold: 0.3)
+    reporter.building()
+    reporter.testFinished(passed)
+    reporter.suiteFinished(target: "T", suite: "S")
+    reporter.runFinished(
+      RunReport(
+        name: "ui · ipad", scheme: "App", destination: "ipad · iOS 27.0", outcome: .passed, buildDuration: 1,
+        testDuration: 2, tests: [passed], errors: [], logPath: "/logs/test.log", resultBundlePath: nil))
+    #expect(
+      lines == [
+        "\nRUN ui · App · ipad · iOS 27.0",
+        " ipad building for testing…",
+        " ✓ ipad T/S (1 test) 100ms",
+        [
+          "\nEND ui · App · ipad · iOS 27.0",
+          "",
+          " Tests     1 passed (1)",
+          " Duration  3.00s (build 1.00s, tests 2.00s)",
+        ].joined(separator: "\n"),
+      ])
+  }
+
   @Test func theTextReportShowsFailuresWithTheirSourceRelativeToTheDirectory() {
     var lines: [String] = []
     let reporter = TextReporter(style: Style(colors: false), verbose: false, directory: "/work") { lines.append($0) }
@@ -470,18 +497,23 @@ private func problems(_ json: String) -> [String] {
       RunReport(
         name: "S", scheme: "S", destination: "macOS", outcome: .failed, buildDuration: 1, testDuration: 2,
         tests: [passed, slow, failed], errors: [], logPath: "/logs/test.log", resultBundlePath: nil))
+    // A suite and a report are each one write, so the lines of devices testing at once never cut into them.
     #expect(
       lines == [
-        " × T/S (3 tests | 1 failed) 1.15s",
-        "   ✓ c() 400ms",
-        "   × b() 500ms",
-        "\n⎯⎯⎯ Failed Tests 1 ⎯⎯⎯",
-        "\nFAIL T/S/b()",
-        "boom\n  ❯ Tests/S.swift:3",
-        "\n log: /logs/test.log",
-        "",
-        " Tests     1 failed | 2 passed (3)",
-        " Duration  3.00s (build 1.00s, tests 2.00s)",
+        [
+          " × T/S (3 tests | 1 failed) 1.15s",
+          "   ✓ c() 400ms",
+          "   × b() 500ms",
+        ].joined(separator: "\n"),
+        [
+          "\n⎯⎯⎯ Failed Tests 1 ⎯⎯⎯",
+          "\nFAIL T/S/b()",
+          "boom\n  ❯ Tests/S.swift:3",
+          "\n log: /logs/test.log",
+          "",
+          " Tests     1 failed | 2 passed (3)",
+          " Duration  3.00s (build 1.00s, tests 2.00s)",
+        ].joined(separator: "\n"),
       ])
   }
 }
