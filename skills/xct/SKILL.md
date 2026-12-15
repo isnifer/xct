@@ -21,7 +21,8 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
    - Simulator models and runtimes: `xcrun simctl list devicetypes` and `xcrun simctl list runtimes`.
    - Physical devices: `xcrun devicectl list devices` (the identifier column is the udid).
    Ask the user which devices the tests must run on when the project does not say; never guess a physical device.
-4. Write `xct.config.json` at the project root:
+4. Write `xct.config.json` at the project root (a user who wants to choose everything runs `xct init` instead, an
+   interactive wizard; do not drive it for them):
 
    ```json
    {

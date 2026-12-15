@@ -38,6 +38,11 @@ mise run install    # builds a release xct into ~/.local/bin
 devices) and the runs xct makes on them. The schema gives editors completion and checks; `xct doctor` checks the file and
 this Mac.
 
+`xct init` writes it for you: it finds the projects, workspaces and packages, asks which schemes to test, on this Mac or
+on which simulators (models and versions this Mac has), and which devices each run tests on, then checks the file as
+`xct doctor` does. Answers are numbers; Enter takes all. Settings, workers, retry and coverage you add after, with the
+schema's completion.
+
 ```json
 {
   "$schema": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",

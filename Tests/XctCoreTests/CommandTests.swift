@@ -173,6 +173,52 @@ struct CommandTests {
     #expect(under.output.contains("is below the 90% of coverage.lines"))
   }
 
+  /// `xct init` asks on standard input, writes the configuration in the order a reader expects, then checks it.
+  @Test func initWritesTheConfigurationFromTheAnswersAndChecksIt() throws {
+    let binary = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCT_BINARY"]))
+    let directory = FileManager.default.temporaryDirectory.appending(path: "xct-init-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for item in ["Package.swift", "Sources", "Tests"] {
+      try FileManager.default.copyItem(
+        at: Self.package.appending(path: "Fixtures/Sample/\(item)"), to: directory.appending(path: item))
+    }
+    let process = Process()
+    process.executableURL = binary
+    process.arguments = ["init"]
+    process.currentDirectoryURL = directory
+    let input = Pipe()
+    let output = Pipe()
+    process.standardInput = input
+    process.standardOutput = output
+    try process.run()
+    // Every project found, then this Mac only.
+    input.fileHandleForWriting.write(Data("\n1\n".utf8))
+    try input.fileHandleForWriting.close()
+    let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    #expect(process.terminationStatus == 0, "\(printed)")
+    #expect(printed.contains(" ready"))
+    let written = try String(contentsOf: directory.appending(path: "xct.config.json"), encoding: .utf8)
+    #expect(
+      written == """
+        {
+          "$schema": "https://raw.githubusercontent.com/isnifer/xct/master/schema/xct.config.schema.json",
+          "macs": {
+            "mac": {}
+          },
+          "runs": [
+            {
+              "name": "sample",
+              "scheme": "Sample",
+              "devices": ["mac"]
+            }
+          ]
+        }
+
+        """)
+  }
+
   /// `xct watch` reads keys from a pipe as from a terminal: f reruns the failed tests, q quits with 0.
   @Test func watchRerunsTheFailedTestsAndQuitsOnKeys() throws {
     let binary = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCT_BINARY"]))

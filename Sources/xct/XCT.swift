@@ -13,8 +13,8 @@ struct XCT: ParsableCommand {
       passed, 1 a test failed or none matched, 2 the build failed, 64 bad usage, 70 a tool failed, 78 bad \
       configuration, 130 interrupted.
       """,
-    version: "0.14.0",
-    subcommands: [Run.self, Watch.self, List.self, Doctor.self],
+    version: "0.15.0",
+    subcommands: [Run.self, Watch.self, List.self, Doctor.self, Init.self],
     defaultSubcommand: Run.self)
 
   /// Every line out as soon as it is written, into a pipe too (`| tee`, CI logs), where stdout is block-buffered.
@@ -251,6 +251,28 @@ struct List: ParsableCommand {
       let shown = filters.isEmpty ? identifiers : TestEnumeration.select(identifiers, matching: filters)
       shown.forEach { print($0) }
     }
+  }
+}
+
+struct Init: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Ask which projects, schemes and devices to test, write xct.config.json, then check it as doctor does.")
+
+  func run() throws {
+    let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let file = directory.appending(path: XctConfig.fileName)
+    if FileManager.default.fileExists(atPath: file.path) {
+      throw ValidationError("\(file.path) exists: edit it, or delete it to start over")
+    }
+    let wizard = Wizard(directory: directory, say: { print($0) }) { prompt in
+      print(prompt, terminator: "")
+      fflush(stdout)
+      return readLine()
+    }
+    let text = try withExitCodes { try wizard.run() }
+    try text.write(to: file, atomically: true, encoding: .utf8)
+    print("\nwrote \(XctConfig.fileName); simulator settings, workers, retry and coverage: see the schema\n")
+    try Doctor().run()
   }
 }
 
