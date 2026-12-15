@@ -63,11 +63,28 @@
               "pattern": "^[0-9]+(\\.[0-9]+){0,2}$"
             },
             "simulator": {
-              "description": "A simulator of its own by this name, created from model and os the first time. Missing: any simulator of the model, a booted one first.",
+              "description": "The simulator by this name, created from model and os the first time. Missing: the simulator named like the model.",
               "type": "string",
               "minLength": 1
+            },
+            "settings": {
+              "description": "Simulator settings xct applies before each run; a missing one stays as the simulator has it.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "hardwareKeyboard": {
+                  "description": "false: text goes through the on-screen keyboard. With the Mac's keyboard connected iOS shows its shortcut bar instead, and XCUITest can wait a minute at each step while a text field has focus.",
+                  "type": "boolean"
+                },
+                "passwordAutoFill": {
+                  "description": "false: iOS never offers to save a password over the app after a sign-in. iOS only.",
+                  "type": "boolean"
+                }
+              }
             }
-          }
+          },
+          "if": { "properties": { "platform": { "not": { "const": "iOS" } } } },
+          "then": { "properties": { "settings": { "not": { "required": ["passwordAutoFill"] } } } }
         },
         {
           "title": "Real device",

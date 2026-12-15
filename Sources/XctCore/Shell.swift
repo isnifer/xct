@@ -3,8 +3,13 @@ import Foundation
 enum Shell {
   /// Runs `xcrun <arguments>` to the end and returns its standard output; a failure throws with its error output.
   static func capture(_ arguments: [String], in directory: URL? = nil) throws -> Data {
+    try run("/usr/bin/xcrun", arguments, in: directory)
+  }
+
+  /// Runs a tool to the end and returns its standard output; a failure throws with its error output.
+  static func run(_ executable: String, _ arguments: [String], in directory: URL? = nil) throws -> Data {
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
     process.currentDirectoryURL = directory
     let output = Pipe()
@@ -22,7 +27,7 @@ enum Shell {
     process.waitUntilExit()
     guard process.terminationStatus == 0 else {
       throw XctError.tool(
-        command: arguments.prefix(2).joined(separator: " "), status: process.terminationStatus,
+        command: ([URL(fileURLWithPath: executable).lastPathComponent] + arguments.prefix(2)).joined(separator: " "), status: process.terminationStatus,
         output: String(decoding: errorOutput.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
     return data

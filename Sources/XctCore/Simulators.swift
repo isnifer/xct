@@ -87,15 +87,18 @@ public struct Destination: Sendable {
       return Destination(argument: "platform=macOS", label: "\(device.name) · macOS", simulatorToShutDown: nil)
     case .realDevice(let udid):
       return Destination(argument: "id=\(udid)", label: "\(device.name) · \(device.platform.rawValue) device", simulatorToShutDown: nil)
-    case .simulator(let model, let os, let simulator):
+    case .simulator(let model, let os, let simulator, let settings):
       switch try SimulatorCatalog.load().choose(platform: device.platform, model: model, os: os, simulator: simulator) {
       case .existing(let udid, let name, let runtime, let booted):
+        try settings.apply(to: udid, booted: booted)
         return Destination(
           argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtime)", simulatorToShutDown: booted ? nil : udid)
       case .create(let name, let deviceType, let runtime, let runtimeName):
         let udid = String(decoding: try Shell.capture(["simctl", "create", name, deviceType, runtime]), as: UTF8.self)
           .trimmingCharacters(in: .whitespacesAndNewlines)
-        return Destination(argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid)
+        try settings.apply(to: udid, booted: false)
+        return Destination(
+          argument: "id=\(udid)", label: "\(device.name) · \(name) · \(runtimeName)", simulatorToShutDown: udid)
       }
     }
   }

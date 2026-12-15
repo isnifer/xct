@@ -43,7 +43,12 @@ schema gives editors completion and checks; `xct doctor` checks the file and thi
   "devices": {
     "mac": { "platform": "macOS" },
     "iphone": { "platform": "iOS", "model": "iPhone 17 Pro", "os": "26.2" },
-    "ipad": { "platform": "iOS", "model": "iPad Pro 11-inch (M4)", "simulator": "App iPad" },
+    "ipad": {
+      "platform": "iOS",
+      "model": "iPad Pro 11-inch (M4)",
+      "simulator": "App iPad",
+      "settings": { "hardwareKeyboard": false, "passwordAutoFill": false }
+    },
     "living-room": { "platform": "tvOS", "udid": "00008110-0000000000000000" }
   },
   "runs": [
@@ -61,6 +66,10 @@ A device is one of three:
   `xcrun simctl list devicetypes` names it. `os` picks the runtime (`"26"` or `"26.2"`, default the newest installed
   one that has the model). xct uses the simulator named `simulator`, or the one named like the model, and creates it
   the first time; simulators with other names are never touched. It shuts down the simulators it booted when it ends.
+  `settings` are applied before each run:
+  - `hardwareKeyboard: false` types through the on-screen keyboard. With the Mac's keyboard connected iOS shows its
+    shortcut bar instead, and XCUITest can wait a minute at each step while a text field has focus.
+  - `passwordAutoFill: false` (iOS) stops iOS offering to save a password over the app after a sign-in.
 - A real device: `platform` and `udid`, as `xcrun devicectl list devices` shows it.
 
 A run builds one scheme and tests it on each of its `devices` in turn:

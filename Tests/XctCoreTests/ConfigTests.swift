@@ -22,7 +22,8 @@ private func problems(_ json: String) -> [String] {
         "$schema": "https://example.com/schema.json",
         "devices": {
           "mac": { "platform": "macOS" },
-          "ipad": { "platform": "iOS", "model": "iPad Pro 11-inch (M4)", "os": "26.2", "simulator": "Team iPad" },
+          "ipad": { "platform": "iOS", "model": "iPad Pro 11-inch (M4)", "os": "26.2", "simulator": "Team iPad",
+                    "settings": { "hardwareKeyboard": false, "passwordAutoFill": false } },
           "living-room": { "platform": "tvOS", "udid": "00008110-0001" }
         },
         "runs": [
@@ -38,7 +39,9 @@ private func problems(_ json: String) -> [String] {
       config.devices == [
         "mac": Device(name: "mac", platform: .macOS, kind: .mac),
         "ipad": Device(
-          name: "ipad", platform: .iOS, kind: .simulator(model: "iPad Pro 11-inch (M4)", os: "26.2", simulator: "Team iPad")),
+          name: "ipad", platform: .iOS, kind: .simulator(
+            model: "iPad Pro 11-inch (M4)", os: "26.2", simulator: "Team iPad",
+            settings: SimulatorSettings(hardwareKeyboard: false, passwordAutoFill: false))),
         "living-room": Device(name: "living-room", platform: .tvOS, kind: .realDevice(udid: "00008110-0001")),
       ])
     #expect(
@@ -86,6 +89,26 @@ private func problems(_ json: String) -> [String] {
           "runs[1].workspace \"A.xcodeproj\" is not an .xcworkspace",
           "runs[1].devices needs at least one name of devices: Mac, both, mac, none, old, sim",
           "runs[2].xcodebuildArgs must be an array of strings",
+        ])
+  }
+
+  @Test func settingsAreTypedFlags() {
+    #expect(
+      problems(
+        """
+        {
+          "devices": {
+            "tv": { "platform": "tvOS", "model": "Apple TV", "settings": { "passwordAutoFill": false } },
+            "phone": { "platform": "iOS", "model": "iPhone", "settings": { "hardwareKeyboard": 0, "keyboard": false } },
+            "pad": { "platform": "iOS", "model": "iPad", "settings": [] }
+          },
+          "runs": [{ "name": "ui", "devices": ["tv"] }]
+        }
+        """) == [
+          "devices.pad.settings must be an object",
+          "devices.phone.settings.keyboard is not a simulator setting: use hardwareKeyboard or passwordAutoFill",
+          "devices.phone.settings.hardwareKeyboard must be true or false",
+          "devices.tv.settings.passwordAutoFill exists only on iOS",
         ])
   }
 
@@ -140,6 +163,13 @@ private func problems(_ json: String) -> [String] {
   @Test func eachKindOfDeviceHasTheSameKeys() {
     let kinds = ((definitions["device"] as? [String: Any])?["oneOf"] as? [Any]) ?? []
     #expect(Set(kinds.map(keys)) == [XctConfig.macKeys, XctConfig.simulatorKeys, XctConfig.realDeviceKeys])
+  }
+
+  @Test func simulatorSettingsAreTheSame() {
+    let kinds = ((definitions["device"] as? [String: Any])?["oneOf"] as? [[String: Any]]) ?? []
+    let simulator = kinds.first { ($0["required"] as? [String])?.contains("model") == true }
+    let settings = (simulator?["properties"] as? [String: Any])?["settings"]
+    #expect(keys(settings) == XctConfig.settingsKeys)
   }
 
   @Test func aRunHasTheSameKeys() {

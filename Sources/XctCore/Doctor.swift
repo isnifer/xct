@@ -68,7 +68,7 @@ public enum Doctor {
       switch device.kind {
       case .mac:
         return DoctorCheck(level: .ok, subject: subject, message: "this Mac")
-      case .simulator(let model, let os, let simulator):
+      case .simulator(let model, let os, let simulator, _):
         switch try simulators.get().choose(platform: device.platform, model: model, os: os, simulator: simulator) {
         case .existing(_, let name, let runtime, _):
           return DoctorCheck(level: .ok, subject: subject, message: "simulator \(name) · \(runtime)")
