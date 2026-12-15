@@ -13,6 +13,12 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
       - name: Build
         run: swift build
+      - name: Debug Xcode differences
+        run: |
+          cd Fixtures/Sample
+          "$(cd ../.. && swift build --show-bin-path)/xct" doctor || true
+          TEST_RUNNER_SAMPLE_FAIL=1 "$(cd ../.. && swift build --show-bin-path)/xct" > /dev/null || true
+          xcrun xcresulttool get test-results tests --path ~/Library/Caches/xct/Sample-*/sample-mac/test.xcresult --schema-version 0.5.0 --compact
       - name: Unit and integration tests
         run: XCT_BINARY="$(swift build --show-bin-path)/xct" swift test
       - name: Keep the result bundles of a failed run
