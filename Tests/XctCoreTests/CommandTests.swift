@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 
+@testable import XctCore
+
 /// Runs a built xct on the fixture packages on the Mac: what a user or an agent sees and the exit status. Each test
 /// builds and runs real tests, so they run only when XCT_BINARY names the binary:
 /// `swift build && XCT_BINARY="$(swift build --show-bin-path)/xct" swift test`.
@@ -45,7 +47,9 @@ struct CommandTests {
     let result = try xct([], in: "Sample", environment: ["TEST_RUNNER_SAMPLE_FAIL": "1"])
     #expect(result.status == 1)
     #expect(result.output.contains("FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()"))
-    #expect(result.output.contains("  ❯ Tests/SampleTests/ArithmeticTests.swift:7"))
+    if try ResultBundle.hasSourceLocations(ResultBundle.schemaVersion()) {
+      #expect(result.output.contains("  ❯ Tests/SampleTests/ArithmeticTests.swift:7"))
+    }
     #expect(result.output.contains("XCTAssertEqual failed: (\"4\") is not equal to (\"5\") - two and two"))
     #expect(result.output.contains(" Tests     2 failed | "))
   }

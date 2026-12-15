@@ -47,9 +47,13 @@ public enum Doctor {
       guard major >= minimumXcode else {
         return DoctorCheck(level: .failure, subject: "Xcode", message: "\(version): xct needs Xcode \(minimumXcode) or newer")
       }
-      _ = try Shell.capture([
-        "xcresulttool", "get", "test-results", "tests", "--schema", "--schema-version", ResultBundle.testSchemaVersion,
-      ])
+      let schema = try ResultBundle.schemaVersion()
+      _ = try Shell.capture(["xcresulttool", "get", "test-results", "tests", "--schema", "--schema-version", schema])
+      guard ResultBundle.hasSourceLocations(schema) else {
+        return DoctorCheck(
+          level: .warning, subject: "Xcode",
+          message: "\(version): its result bundles (schema \(schema)) give failures without their file and line")
+      }
       return DoctorCheck(level: .ok, subject: "Xcode", message: version)
     } catch {
       return DoctorCheck(level: .failure, subject: "Xcode", message: "\(error)")

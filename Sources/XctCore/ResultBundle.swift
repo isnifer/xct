@@ -1,14 +1,32 @@
 import Foundation
 
 /// Reads a result bundle through `xcresulttool get test-results` and `get build-results`, the interface Apple documents
-/// and versions (`--schema`). The test schema version is pinned, so every Xcode answers in the shape xct reads: 0.3.0 is
-/// the oldest with the source location of a failure, and Xcode 26 knows nothing newer than 0.4.0.
+/// and versions (`--schema`). Every field xct reads exists in every schema version except the source location of a
+/// failure, which came with 0.3.0; xct asks for 0.3.0, or for the tool's own version when the tool is older.
 public enum ResultBundle {
-  static let testSchemaVersion = "0.3.0"
+  static let wantedSchemaVersion = "0.3.0"
+
+  /// The schema version xct reads: the wanted one, or the version this xcresulttool answers in by default when that
+  /// one is older (Xcode 26.6 refuses 0.3.0).
+  public static func schemaVersion() throws -> String {
+    // The help wraps its lines anywhere, the version too: read it as one line of words.
+    let words = String(decoding: try Shell.capture(["xcresulttool", "help", "get", "test-results", "tests"]), as: UTF8.self)
+      .split(whereSeparator: \.isWhitespace)
+    guard let index = words.firstIndex(of: "version:"), index > 1, words[index - 1] == "schema",
+      words[index - 2] == "Default", index + 1 < words.count
+    else { throw XctError.unexpectedOutput("xcresulttool help without a default schema version") }
+    let version = words[index + 1].trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    return version.compare(wantedSchemaVersion, options: .numeric) == .orderedAscending ? version : wantedSchemaVersion
+  }
+
+  /// True when the schema has the source location of a failure.
+  public static func hasSourceLocations(_ version: String) -> Bool {
+    version.compare(wantedSchemaVersion, options: .numeric) != .orderedAscending
+  }
 
   public static func tests(at bundle: URL) throws -> [TestResult] {
     let data = try Shell.capture([
-      "xcresulttool", "get", "test-results", "tests", "--path", bundle.path, "--schema-version", testSchemaVersion,
+      "xcresulttool", "get", "test-results", "tests", "--path", bundle.path, "--schema-version", schemaVersion(),
     ])
     return try parseTests(data)
   }
