@@ -138,6 +138,10 @@ xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 
 Colors appear only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on.
 
+On a terminal xct also reports its state to the tab in the Program Status Protocol (OSC 7501) that
+[Rex](https://www.superlogical.com/rex/docs/build/program-status.md) shows: working with the counts so far, then done or
+error, one record per device when several test at once. Terminals that do not know it ignore it.
+
 ## CI
 
 On GitHub Actions xct adds `--reporter github-actions` by itself, as vitest does: every failure becomes an annotation on

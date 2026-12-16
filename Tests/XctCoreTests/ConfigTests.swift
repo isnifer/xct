@@ -632,4 +632,26 @@ private func problems(_ json: String) -> [String] {
         ].joined(separator: "\n")
       ])
   }
+
+  @Test func theTabShowsTheCountsWhileTestingThenTheOutcome() {
+    var sequences: [String] = []
+    let reporter = ProgramStatusReporter(id: "ipad") { sequences.append($0) }
+    let failed = TestResult(id: "T/S/b()", target: "T", suite: "S", name: "b()", status: .failed, duration: 0, issues: [])
+    let passed = TestResult(id: "T/S/a()", target: "T", suite: "S", name: "a()", status: .passed, duration: 0, issues: [])
+    reporter.runStarted(name: "ui", scheme: "App", destination: "ipad", slowTestThreshold: 0.3)
+    reporter.testFinished(passed)
+    reporter.testFinished(failed)
+    reporter.runFinished(
+      RunReport(
+        name: "ui · ipad", scheme: "App", destination: "ipad", outcome: .failed, buildDuration: 0, testDuration: 0,
+        tests: [passed, failed], errors: [], logPath: "", resultBundlePath: nil))
+    func sequence(_ state: String, _ message: String) -> String {
+      "\u{1B}]7501;state=\(state):app=xct:id=ipad:msg=\(Data(message.utf8).base64EncodedString())\u{1B}\\"
+    }
+    #expect(
+      sequences == [
+        sequence("working", "ui: starting"), sequence("working", "ui: 1 passed"),
+        sequence("working", "ui: 1 failed, 1 passed"), sequence("error", "ui: 1 failed, 1 passed"),
+      ])
+  }
 }

@@ -120,7 +120,15 @@ struct Output: ParsableArguments {
           workspace: environment["GITHUB_WORKSPACE"] ?? FileManager.default.currentDirectoryPath)
       }
     }
-    return reporters.count == 1 ? reporters[0] : Reporters(reporters)
+    // The tab of a terminal shows the run's state; nothing goes into a pipe or a file.
+    let onTerminal = isatty(STDOUT_FILENO) == 1 && toStandardOutput.isEmpty && environment["TERM"] != "dumb"
+    let all = reporters + (onTerminal ? [ProgramStatusReporter(id: tag) { sequence in
+      outputTurn.withLock { _ in
+        print(sequence, terminator: "")
+        fflush(stdout)
+      }
+    }] : [])
+    return all.count == 1 ? all[0] : Reporters(all)
   }
 }
 

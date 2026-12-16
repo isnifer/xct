@@ -111,3 +111,57 @@ public final class JUnitReporter: Reporter {
       .replacing("\"", with: "&quot;")
   }
 }
+
+/// The run's state on the terminal's tab, in Rex's Program Status Protocol (OSC 7501,
+/// https://www.superlogical.com/rex/docs/build/program-status.md): working with the counts so far, then done or
+/// error. With several devices each device has its own record, `id` its name; the end of everything sets the root.
+/// Terminals that do not know the sequence ignore it.
+public final class ProgramStatusReporter: Reporter {
+  let id: String?
+  private let write: (String) -> Void
+  private var run = ""
+  private var statuses: [String: TestStatus] = [:]
+
+  public init(id: String?, write: @escaping (String) -> Void) {
+    self.id = id
+    self.write = write
+  }
+
+  public func runStarted(name: String?, scheme: String, destination: String, slowTestThreshold: Double) {
+    run = name ?? scheme
+    statuses = [:]
+    report("working", "\(run): starting")
+  }
+
+  public func building() { report("working", "\(run): building") }
+
+  public func testFinished(_ test: TestResult) {
+    // A retried test finishes once per attempt: the last attempt stands.
+    statuses[test.id] = test.status
+    report("working", "\(run): " + Self.counts(failed: statuses.values.count { $0 == .failed }, passed: statuses.values.count { $0 == .passed }))
+  }
+
+  public func runFinished(_ report: RunReport) {
+    self.report(report.outcome == .passed ? "done" : "error", "\(run): \(Self.summary(of: [report]))")
+  }
+
+  public func finished(_ reports: [RunReport]) {
+    guard id == nil else { return }
+    report(reports.allSatisfy { $0.outcome == .passed } ? "done" : "error", Self.summary(of: reports))
+  }
+
+  static func summary(of reports: [RunReport]) -> String {
+    if reports.contains(where: { $0.outcome == .buildFailed }) { return "build failed" }
+    return counts(
+      failed: reports.reduce(0) { $0 + $1.count(.failed) }, passed: reports.reduce(0) { $0 + $1.count(.passed) })
+  }
+
+  static func counts(failed: Int, passed: Int) -> String {
+    (failed > 0 ? "\(failed) failed, " : "") + "\(passed) passed"
+  }
+
+  private func report(_ state: String, _ message: String) {
+    let pairs = ["state=\(state)", "app=xct"] + (id.map { ["id=\($0)"] } ?? []) + ["msg=\(Data(message.utf8).base64EncodedString())"]
+    write("\u{1B}]7501;\(pairs.joined(separator: ":"))\u{1B}\\")
+  }
+}
