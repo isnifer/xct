@@ -216,7 +216,6 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = "1,2,3";
 				TEST_TARGET_NAME = App;
-				TESTING_FRAMEWORK_MODULE_ALIAS_FLAGS = "";
 			};
 			name = Debug;
 		};
@@ -228,7 +227,6 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = "1,2,3";
 				TEST_TARGET_NAME = App;
-				TESTING_FRAMEWORK_MODULE_ALIAS_FLAGS = "";
 			};
 			name = Release;
 		};

@@ -25,7 +25,7 @@ XCTAssertEqual failed: ("4") is not equal to ("5") - two and two
 
 ## Install
 
-Needs Xcode 26 or newer; checked with Xcode 26.6 (CI) and 27.2.
+Needs Xcode 26 or newer; checked with Xcode 26.6 (CI) and 27.3.
 
 ```sh
 git clone https://github.com/isnifer/xct && cd xct

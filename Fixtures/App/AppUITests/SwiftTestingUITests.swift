@@ -1,10 +1,12 @@
 import Testing
 import XCUIAutomation
 
-@MainActor struct CounterTests {
+@MainActor final class CounterTests {
   let app = XCUIApplication()
 
   init() { app.launch() }
+
+  isolated deinit { app.terminate() }
 
   @Test func addsOne() {
     app.buttons["add"].activate()

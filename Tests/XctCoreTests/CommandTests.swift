@@ -268,8 +268,9 @@ struct CommandTests {
   }
 
   /// XCTest and Swift Testing UI tests of Fixtures/App on an iPhone and an Apple TV simulator, when this Mac has them.
-  /// A failed XCUIAutomation query relaunches the test runner; the report still counts every test once.
-  @Test(.enabled(if: try fitsThisMac(fixture: "App")))
+  /// A failed XCUIAutomation query relaunches the test runner; the report still counts every test once. Swift Testing
+  /// in a UI test bundle needs Xcode 27.3: older ones alias `Testing` to `_Testing_Unavailable` there.
+  @Test(.enabled(if: try xcodeIsAtLeast("27.3") && fitsThisMac(fixture: "App")))
   func uiTestsOfBothFrameworksAreCountedAcrossARunnerRelaunch() throws {
     let passing = try xct(["--run", "ui"], in: "App")
     #expect(passing.status == 0)
@@ -281,6 +282,12 @@ struct CommandTests {
     #expect(failing.output.contains("FAIL AppUITests/ServerSuiteTests/readsAMissingElement()"))
     #expect(failing.output.contains(" Tests     4 failed | 7 passed | 1 skipped (12)"))
     #expect(failing.output.contains(" Tests     4 failed | 6 passed | 2 skipped (12)"))
+  }
+
+  static func xcodeIsAtLeast(_ version: String) throws -> Bool {
+    let installed = String(decoding: try Shell.capture(["xcodebuild", "-version"]), as: UTF8.self)
+      .split(separator: "\n")[0].dropFirst("Xcode ".count)
+    return installed.compare(version, options: .numeric) != .orderedAscending
   }
 
   static func fitsThisMac(fixture: String) throws -> Bool {
