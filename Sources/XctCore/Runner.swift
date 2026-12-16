@@ -16,6 +16,8 @@ public struct RunOptions: Sendable {
   public var repeatCount: Int?
   /// Measure line coverage, also when the run's coverage is not enabled.
   public var coverage: Bool
+  /// Which pass over every test this is, with `--iterations`: each keeps its own logs and result bundles.
+  public var iteration: Int?
 
   public init(
     filters: [String] = [], bail: Bool = false, passWithNoTests: Bool = false, updateSnapshots: Bool = false,
@@ -57,13 +59,14 @@ public final class Runner {
 
   public func run(_ run: TestRun, on device: Device, options: RunOptions) throws -> RunReport {
     let coverage = options.coverage || run.coverage.enabled
-    let setup = try prepare(run, device, coverage: coverage)
+    let setup = try prepare(run, device, coverage: coverage, iteration: options.iteration)
     reporter.runStarted(
-      name: run.name, scheme: setup.scheme, destination: setup.destination.label,
+      name: run.name + (options.iteration.map { " · iteration \($0)" } ?? ""), scheme: setup.scheme, destination: setup.destination.label,
       slowTestThreshold: Double(run.slowTestThreshold) / 1000)
     var report = RunReport(
       name: "\(run.name) · \(device.name)", scheme: setup.scheme, destination: setup.destination.label, outcome: .passed,
       buildDuration: 0, testDuration: 0, tests: [], errors: [], logPath: "", resultBundlePath: nil)
+    report.iteration = options.iteration
 
     guard try build(setup, into: &report) else { return report }
 
@@ -209,7 +212,7 @@ public final class Runner {
 
   /// The identifiers of every test of the scheme, after a build.
   public func list(_ run: TestRun, on device: Device) throws -> (report: RunReport?, identifiers: [String]) {
-    let setup = try prepare(run, device, coverage: false)
+    let setup = try prepare(run, device, coverage: false, iteration: nil)
     reporter.runStarted(
       name: run.name, scheme: setup.scheme, destination: setup.destination.label,
       slowTestThreshold: Double(run.slowTestThreshold) / 1000)
@@ -237,10 +240,11 @@ public final class Runner {
     let timings: URL
   }
 
-  private func prepare(_ run: TestRun, _ device: Device, coverage: Bool) throws -> Setup {
+  private func prepare(_ run: TestRun, _ device: Device, coverage: Bool, iteration: Int?) throws -> Setup {
     let (container, directory) = Schemes.location(of: run, in: root)
     let scheme = try run.scheme ?? Schemes.detect(container: container, directory: directory)
-    let artifacts = Self.artifactsDirectory(root: root, run: "\(run.name)-\(device.name)")
+    let artifacts = Self.artifactsDirectory(
+      root: root, run: "\(run.name)-\(device.name)" + (iteration.map { "-iteration-\($0)" } ?? ""))
     try? FileManager.default.removeItem(at: artifacts)
     try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
     let destination = try Destination.resolve(device)

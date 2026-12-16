@@ -194,7 +194,30 @@ public final class TextReporter: Reporter {
         + style.dim("(build \(formatDuration(report.buildDuration)), tests \(formatDuration(report.testDuration)))"))
   }
 
-  public func finished(_ reports: [RunReport]) {}
+  /// With `--iterations`: which tests failed in which passes, then the passes that failed.
+  public func finished(_ reports: [RunReport]) {
+    let passes = Dictionary(grouping: reports.filter { $0.iteration != nil }) { $0.iteration! }
+    guard !passes.isEmpty else { return }
+    var failures: [String: [Int]] = [:]
+    var order: [String] = []
+    for report in reports {
+      for test in report.tests where test.status == .failed {
+        let key = "\(report.name) \(test.id)"
+        if failures[key] == nil { order.append(key) }
+        failures[key, default: []].append(report.iteration!)
+      }
+    }
+    var lines = ["\n" + style.badge("ITERATIONS", "44")]
+    for key in order {
+      let iterations = failures[key]!
+      lines.append(" \(style.red("×")) \(key) \(style.dim("failed in \(iterations.count) of \(passes.count): \(iterations.map(String.init).joined(separator: ", "))"))")
+    }
+    let failed = passes.values.count { $0.contains { $0.outcome != .passed } }
+    let counts = (failed > 0 ? [style.red("\(failed) failed")] : []) + [style.green("\(passes.count - failed) passed")]
+    lines.append("")
+    lines.append(" \(style.dim("Iterations")) \(counts.joined(separator: style.dim(" | "))) \(style.dim("(\(passes.count))"))")
+    write(lines.joined(separator: "\n"))
+  }
 
   public func warn(_ message: String) { FileHandle.standardError.write(Data("xct: \(message)\n".utf8)) }
 

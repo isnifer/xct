@@ -146,11 +146,15 @@ struct Run: ParsableCommand {
   var repeatCount: Int?
   @Flag(help: "Measure line coverage and check the run's coverage.lines.") var coverage = false
   @Flag(help: "Run only the tests that failed in the last runs, on the devices where they failed.") var lastFailed = false
+  @Option(
+    help: "Run every chosen test this many times over, in order, to catch failures that depend on the tests before; each pass keeps its own log.")
+  var iterations: Int?
 
   func validate() throws {
     if retry != nil, repeatCount != nil { throw ValidationError("--retry and --repeat cannot go together") }
     if let retry, retry < 0 { throw ValidationError("--retry takes 0 or more") }
     if let repeatCount, repeatCount < 2 { throw ValidationError("--repeat takes 2 or more") }
+    if let iterations, iterations < 2 { throw ValidationError("--iterations takes 2 or more") }
   }
 
   func run() throws {
@@ -177,7 +181,13 @@ struct Run: ParsableCommand {
     let reporter = try output.make()
     let lanes = try Lanes(steps: steps, root: config.directory, output: output)
     defer { lanes.shutDownSimulators() }
-    let reports = try lanes.runAll(options: options)
+    var reports: [RunReport] = []
+    for iteration in 1...(iterations ?? 1) {
+      if iterations != nil { options.iteration = iteration }
+      let pass = try lanes.runAll(options: options)
+      reports += pass
+      if Interruption.isRequested || (bail && pass.contains { $0.outcome != .passed }) { break }
+    }
     reporter.finished(reports)
     throw ExitCode(reports.map { $0.outcome.exitCode }.max() ?? 0)
   }

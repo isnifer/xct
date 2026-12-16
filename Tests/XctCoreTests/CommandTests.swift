@@ -118,6 +118,16 @@ struct CommandTests {
     #expect(rerun.output.contains(" Tests     2 failed | 0 passed (2)"))
   }
 
+  @Test func iterationsRunEveryTestAgainAndKeepEachPassLog() throws {
+    let result = try xct(["--run", "failing", "--iterations", "2"], in: "Sample")
+    #expect(result.status == 1)
+    #expect(result.output.contains("RUN failing · iteration 2"))
+    #expect(result.output.contains(" × failing · mac SampleTests/ArithmeticTests/testFailsOnPurpose() failed in 2 of 2: 1, 2"))
+    #expect(result.output.contains(" Iterations 2 failed | 0 passed (2)"))
+    let artifacts = Runner.artifactsDirectory(root: Self.package.appending(path: "Fixtures/Sample"), run: "failing-mac-iteration-1")
+    #expect(FileManager.default.fileExists(atPath: artifacts.appending(path: "test.log").path))
+  }
+
   @Test func aFilterRunsOnlyMatchingTests() throws {
     let result = try xct(["--run", "sample", "Nested", "--reporter", "verbose"], in: "Sample")
     #expect(result.status == 0)

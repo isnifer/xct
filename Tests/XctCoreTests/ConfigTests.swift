@@ -600,4 +600,28 @@ private func problems(_ json: String) -> [String] {
     LastFailed.save([test("a", .passed), test("c", .failed)], of: file)
     #expect(LastFailed.load(of: file) == ["b", "c"])
   }
+
+  @Test func iterationsSayWhichTestFailedInWhichPass() {
+    var lines: [String] = []
+    let reporter = TextReporter(style: Style(colors: false), verbose: false) { lines.append($0) }
+    func pass(_ iteration: Int, _ status: TestStatus) -> RunReport {
+      var report = RunReport(
+        name: "ui · ipad", scheme: "App", destination: "ipad", outcome: status == .failed ? .failed : .passed,
+        buildDuration: 0, testDuration: 0,
+        tests: [TestResult(id: "T/S/a()", target: "T", suite: "S", name: "a()", status: status, duration: 0, issues: [])],
+        errors: [], logPath: "", resultBundlePath: nil)
+      report.iteration = iteration
+      return report
+    }
+    reporter.finished([pass(1, .passed), pass(2, .failed), pass(3, .passed), pass(4, .failed)])
+    #expect(
+      lines == [
+        [
+          "\nITERATIONS",
+          " × ui · ipad T/S/a() failed in 2 of 4: 2, 4",
+          "",
+          " Iterations 2 failed | 2 passed (4)",
+        ].joined(separator: "\n")
+      ])
+  }
 }

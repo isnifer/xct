@@ -123,6 +123,7 @@ xct --bail                        # stop at the first failed test
 xct -u                            # rewrite the snapshots that do not match
 xct --retry 2                     # run a failed test again up to twice; one that passes is flaky, not failed
 xct --repeat 20 Login             # run each test up to 20 times, stopping at its first failure
+xct --iterations 5 --run ui       # run every chosen test 5 times over, in order; each pass keeps its own log
 xct --coverage                    # line coverage per target, checked against the run's coverage.lines
 xct --last-failed                 # only the tests that failed in the last runs, on the devices where they failed
 xct --reporter verbose            # a line per test instead of per suite

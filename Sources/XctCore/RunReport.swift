@@ -63,6 +63,8 @@ public struct RunReport: Codable, Sendable {
   public var resultBundlePath: String?
   public var snapshots = SnapshotSummary([])
   public var coverage: CoverageReport?
+  /// Which pass over every test this is, with `--iterations`.
+  public var iteration: Int?
 
   public func count(_ status: TestStatus) -> Int { tests.count { $0.status == status } }
 }

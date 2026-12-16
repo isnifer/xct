@@ -68,7 +68,10 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
   with a diff. When the change is intended, `xct -u` rewrites it; never edit a reference by hand.
 - A failure xct recognises carries a `hint:` line (in JSON, the issue's `hint`): it says what to do. Follow it before
   digging into the log.
-- A flaky test (`↻`, passed on a retry) still needs a fix: find it with `xct --repeat 20 <test>`.
+- A flaky test (`↻`, passed on a retry) still needs a fix: find it with `xct --repeat 20 <test>`. A failure that
+  depends on the tests before it (state, a teardown) shows only when the whole set runs again: `xct --iterations 5
+  [--run …] [filters]` runs it 5 times over and ends with which test failed in which pass, and each failing pass's
+  log; never loop xct in the shell and grep its output.
 - Speed: devices test at once. A long UI or snapshot run gets `"workers": N` (2 to 4 on a laptop): N copies of the
   simulator split its suites by the last run's durations, so the first run with workers balances by count only.
 - Several agents may run xct at the same time: a second xct takes copies of busy simulators and its own build folder.
