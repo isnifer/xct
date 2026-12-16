@@ -132,11 +132,16 @@ xct --reporter json               # one JSON document on standard output, nothin
 xct --reporter default --reporter junit --output-file junit=report.xml   # JUnit XML for CI, human report too
 xct watch                         # run again on every file change; keys: a all, f failed, u update snapshots, q quit
 xct list                          # print the identifiers of the tests
+xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct doctor                        # check the configuration and this Mac
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 ```
 
 Colors appear only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on.
+
+`xct sim <device>` draws the screen of the device's simulator in the Kitty graphics protocol, which Kitty, Ghostty and
+Rex draw: the copy an xct tests on when the simulator is busy, and a waiting line while none is booted. In Rex, `xct
+watch` opens one such pane next to itself for each simulator it tests on, and closes them when it ends.
 
 On a terminal xct also reports its state to the tab in the Program Status Protocol (OSC 7501) that
 [Rex](https://www.superlogical.com/rex/docs/build/program-status.md) shows: working with the counts so far, then done or

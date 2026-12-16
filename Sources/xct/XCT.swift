@@ -14,7 +14,7 @@ struct XCT: ParsableCommand {
       configuration, 130 interrupted.
       """,
     version: "0.15.0",
-    subcommands: [Run.self, Watch.self, List.self, Doctor.self, Init.self],
+    subcommands: [Run.self, Watch.self, List.self, Sim.self, Doctor.self, Init.self],
     defaultSubcommand: Run.self)
 
   /// Every line out as soon as it is written, into a pipe too (`| tee`, CI logs), where stdout is block-buffered.
@@ -221,6 +221,23 @@ struct Watch: ParsableCommand {
     let watcher = try withExitCodes { try FileWatcher(directory: config.directory) }
     let keys = Keys()
     defer { keys.restore() }
+    // In Rex, each simulator's screen next to the report while watch runs.
+    var simulators: [String] = []
+    for (_, device) in steps where !simulators.contains(device.name) {
+      if case .simulator = device.kind { simulators.append(device.name) }
+    }
+    var panes: [String] = []
+    if let anchor = ProcessInfo.processInfo.environment["REX_BLOCK"], isatty(STDOUT_FILENO) == 1, !simulators.isEmpty,
+      let executable = Bundle.main.executablePath
+    {
+      do {
+        panes = try RexPanes.openSimulators(
+          simulators, executable: executable, directory: FileManager.default.currentDirectoryPath, anchor: anchor)
+      } catch {
+        reporter.warn("cannot open the simulator panes in Rex: \(error)")
+      }
+    }
+    defer { RexPanes.close(panes) }
     let style = Style.detect()
     let all = RunOptions(filters: Selection.split(filters))
     var options = all
@@ -286,6 +303,49 @@ struct List: ParsableCommand {
       }
       let shown = filters.isEmpty ? identifiers : TestEnumeration.select(identifiers, matching: filters)
       shown.forEach { print($0) }
+    }
+  }
+}
+
+struct Sim: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Show a simulator device's screen in this terminal, a few times a second, until Ctrl-C.",
+    discussion: "Needs a terminal that draws Kitty graphics: Rex, Ghostty, Kitty. Waits while the simulator is not booted.")
+
+  @Argument(help: "A simulator device of the configuration.") var device: String
+
+  func run() throws {
+    Interruption.install()
+    let current = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let config = try withExitCodes {
+      guard let file = XctConfig.find(from: current) else {
+        throw XctError.configuration("no \(XctConfig.fileName) in \(current.path) or above")
+      }
+      return try XctConfig.load(file)
+    }
+    guard let chosen = config.devices[device], case .simulator(let model, let os, let simulator, _) = chosen.kind else {
+      throw ValidationError("\(device) is not a simulator device of \(XctConfig.fileName)")
+    }
+    let file = FileManager.default.temporaryDirectory.appending(path: "xct-sim-\(ProcessInfo.processInfo.processIdentifier).png")
+    defer { try? FileManager.default.removeItem(at: file) }
+    func draw(_ text: String) {
+      print(text, terminator: "")
+      fflush(stdout)
+    }
+    draw("\u{1B}[?25l\u{1B}[2J")
+    defer { draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[2J\u{1B}[H\u{1B}[?25h") }
+    var size = winsize()
+    while !Interruption.isRequested {
+      guard let booted = try? SimulatorScreen.booted(model: model, platform: chosen.platform, os: os, simulator: simulator),
+        let png = try? SimulatorScreen.screenshot(udid: booted.udid, to: file)
+      else {
+        draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[H\u{1B}[2K\(device): waiting for \(simulator ?? model) to boot")
+        sleep(1)
+        continue
+      }
+      _ = ioctl(STDOUT_FILENO, TIOCGWINSZ, &size)
+      draw(SimulatorScreen.frame(png: png, header: "\(device) · \(booted.name)", rows: max(Int(size.ws_row) - 1, 1)))
+      usleep(200_000)
     }
   }
 }

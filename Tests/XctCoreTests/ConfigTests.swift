@@ -411,6 +411,12 @@ private func problems(_ json: String) -> [String] {
         == .create(name: "Old iPhone", deviceType: "dt.iPhone-16", runtime: "rt.iOS-18-3", runtimeName: "iOS 18.3.1"))
   }
 
+  @Test func theBootedSimulatorsOfADeviceAreItsOwnAndItsCopies() throws {
+    #expect(
+      try catalog.booted(platform: .iOS, model: "iPad Air", os: nil, simulator: "Team iPad").map(\.udid) == ["3"])
+    #expect(try catalog.booted(platform: .iOS, model: "iPhone 18", os: "27", simulator: nil).isEmpty)
+  }
+
   @Test func aCopyCarriesItsNumberAfterTheName() throws {
     #expect(
       try catalog.choose(platform: .iOS, model: "iPad Air", os: nil, simulator: "Team iPad", copy: 2)
@@ -653,5 +659,16 @@ private func problems(_ json: String) -> [String] {
         sequence("working", "ui: starting"), sequence("working", "ui: 1 passed"),
         sequence("working", "ui: 1 failed, 1 passed"), sequence("error", "ui: 1 failed, 1 passed"),
       ])
+  }
+
+  @Test func aSimulatorFrameIsAKittyImageInChunksUnderItsHeader() {
+    let png = Data(repeating: 7, count: 4000)
+    let data = png.base64EncodedString()
+    let frame = SimulatorScreen.frame(png: png, header: "ipad · Team iPad", rows: 30)
+    #expect(
+      frame
+        == "\u{1B}[H\u{1B}[2Kipad · Team iPad\r\n"
+        + "\u{1B}_Ga=T,f=100,i=1,q=2,r=30,m=1;\(data.prefix(4096))\u{1B}\\"
+        + "\u{1B}_Gm=0;\(data.dropFirst(4096))\u{1B}\\")
   }
 }

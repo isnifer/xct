@@ -13,13 +13,24 @@ enum Locks {
   /// True when this process holds the lock named `key`.
   static func holds(_ key: String) -> Bool { held.withLock { $0.contains(key) } }
 
+  /// True when another process holds the lock named `key`.
+  static func isHeldElsewhere(_ key: String) -> Bool {
+    let descriptor = open(file(key).path, O_RDWR)
+    guard descriptor >= 0 else { return false }
+    defer { close(descriptor) }
+    return flock(descriptor, LOCK_EX | LOCK_NB) != 0
+  }
+
+  private static func file(_ key: String) -> URL {
+    directory.appending(path: String(key.map { $0.isLetter || $0.isNumber ? $0 : "-" }) + ".lock")
+  }
+
   /// Takes the lock named `key`, or says another process holds it. A lock this process already holds is taken again.
   static func acquire(_ key: String) -> Bool {
     held.withLock { held in
       if held.contains(key) { return true }
       try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      let file = directory.appending(path: String(key.map { $0.isLetter || $0.isNumber ? $0 : "-" }) + ".lock")
-      let descriptor = open(file.path, O_CREAT | O_RDWR, 0o644)
+      let descriptor = open(file(key).path, O_CREAT | O_RDWR, 0o644)
       guard descriptor >= 0 else { return false }
       guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
         close(descriptor)
