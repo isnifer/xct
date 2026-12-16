@@ -5,7 +5,7 @@ import Testing
 
 /// Runs a built xct on the fixture packages on the Mac: what a user or an agent sees and the exit status. Each test
 /// builds and runs real tests, so they run only when XCT_BINARY names the binary:
-/// `swift build && XCT_BINARY="$(swift build --show-bin-path)/xct" swift test`.
+/// `mise run test:integration`, which runs them with xct itself and hands the binary over as TEST_RUNNER_XCT_BINARY.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["XCT_BINARY"] != nil), .serialized)
 struct CommandTests {
   static let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

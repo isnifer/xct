@@ -10,7 +10,7 @@ run = "swift run xct --run unit"
 
 [tasks."test:integration"]
 description = "Unit tests, then the built xct on the fixtures in Fixtures/ (builds and runs real tests; the UI fixture when this Mac has its simulators)"
-run = ['swift build', 'XCT_BINARY="$(swift build --show-bin-path)/xct" swift test']
+run = ['swift build', 'TEST_RUNNER_XCT_BINARY="$(swift build --show-bin-path)/xct" swift run xct --run unit --reporter verbose']
 
 [tasks.install]
 description = "Build a release xct and copy it to ~/.local/bin"

@@ -13,8 +13,10 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
       - name: Build
         run: swift build
+      # xct tests itself: a line per test as it ends, failures as annotations. xcodebuild hands TEST_RUNNER_ variables
+      # to the tests without the prefix.
       - name: Unit and integration tests
-        run: XCT_BINARY="$(swift build --show-bin-path)/xct" swift test
+        run: TEST_RUNNER_XCT_BINARY="$(swift build --show-bin-path)/xct" swift run xct --run unit --reporter verbose
       - name: Keep the result bundles of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
