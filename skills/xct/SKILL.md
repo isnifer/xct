@@ -74,6 +74,9 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
 - Several agents may run xct at the same time: a second xct takes copies of busy simulators and its own build folder.
   A copy has only the settings of the configuration: put every setting the tests need there, never change one by hand.
   Never stop another agent's xct or its simulators.
+- When xct sees an agent (`CLAUDECODE`, `CODEX_SANDBOX`, `AI_AGENT`, …) its report is minimal: only the failures,
+  their hints, the log and the counts. After a fix, `xct --last-failed` runs only the tests that failed, on the
+  devices where they failed; then run the whole set once.
 - `xct --bail` stops at the first failure; `xct watch` reruns on file changes (interactive use only, it never exits).
 - For a machine-readable result use `xct --reporter json`: standard output is one JSON document with `success` and
   per run `outcome`, `tests` (each with `id`, `status`, `duration`, `issues` with `message`, `file`, `line`) and

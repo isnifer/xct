@@ -164,6 +164,7 @@ public final class Runner {
       }
     }
     Timings.save(report.tests, of: setup.timings)
+    LastFailed.save(report.tests, of: LastFailed.file(root: root, run: run.name, device: device.name))
     if coverage, let bundle = report.resultBundlePath {
       do {
         let measured = try CoverageReport.read(

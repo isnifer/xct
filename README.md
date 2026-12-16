@@ -124,7 +124,9 @@ xct -u                            # rewrite the snapshots that do not match
 xct --retry 2                     # run a failed test again up to twice; one that passes is flaky, not failed
 xct --repeat 20 Login             # run each test up to 20 times, stopping at its first failure
 xct --coverage                    # line coverage per target, checked against the run's coverage.lines
+xct --last-failed                 # only the tests that failed in the last runs, on the devices where they failed
 xct --reporter verbose            # a line per test instead of per suite
+xct --reporter minimal            # only the failures and the counts (alias: agent)
 xct --reporter json               # one JSON document on standard output, nothing else
 xct --reporter default --reporter junit --output-file junit=report.xml   # JUnit XML for CI, human report too
 xct watch                         # run again on every file change; keys: a all, f failed, u update snapshots, q quit
@@ -216,6 +218,11 @@ Xcode of GitHub's macOS runners.
 ## Agents
 
 [`skills/xct/SKILL.md`](skills/xct/SKILL.md) teaches a coding agent to write the configuration and run the tests.
+
+When an AI coding agent runs xct, the report is `minimal`, as in vitest: no live lines, no passing suites and no
+duration, only the failures with their hints, the log, `rerun: xct --last-failed` and the counts. xct knows an agent by
+the variables vitest's std-env reads (`CLAUDECODE`, `CODEX_SANDBOX`, `GEMINI_CLI`, `CURSOR_AGENT`, …), or by `AI_AGENT`.
+A `--reporter` given on the command line wins.
 
 ## Develop
 

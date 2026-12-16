@@ -54,10 +54,12 @@ public func formatDuration(_ seconds: Double) -> String {
 }
 
 /// The human report, like vitest's: one line per suite (per test with `verbose`), the failures with their messages and
-/// source lines after the run, then the counts.
+/// source lines after the run, then the counts. `minimal`, for agents, like vitest's: no live lines and no duration,
+/// only what failed, the counts and how to run the failures again.
 public final class TextReporter: Reporter {
   let style: Style
   let verbose: Bool
+  let minimal: Bool
   let directory: String
   private let write: (String) -> Void
   private var pending: [String: [TestResult]] = [:]
@@ -69,12 +71,13 @@ public final class TextReporter: Reporter {
   private var header = ""
 
   public init(
-    style: Style, verbose: Bool, directory: String = FileManager.default.currentDirectoryPath, tag: String? = nil,
-    write: @escaping (String) -> Void = { print($0) }
+    style: Style, verbose: Bool, minimal: Bool = false, directory: String = FileManager.default.currentDirectoryPath,
+    tag: String? = nil, write: @escaping (String) -> Void = { print($0) }
   ) {
     self.tag = tag
     self.style = style
     self.verbose = verbose
+    self.minimal = minimal
     self.directory = directory
     self.write = write
   }
@@ -83,14 +86,19 @@ public final class TextReporter: Reporter {
     self.slowTestThreshold = slowTestThreshold
     let title = [name, scheme].compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
     header = "\(title.joined(separator: " · ")) \(style.dim("· \(destination)"))"
+    if minimal { return }
     write("\n\(style.badge("RUN", "44")) \(header)")
   }
 
-  public func building() { write(style.dim(" \(prefix)building for testing…")) }
+  public func building() {
+    if minimal { return }
+    write(style.dim(" \(prefix)building for testing…"))
+  }
 
   private var prefix: String { tag.map { "\(style.bold($0)) " } ?? "" }
 
   public func testFinished(_ test: TestResult) {
+    if minimal { return }
     if verbose {
       write(" \(mark(test.status)) \(prefix)\(test.id) \(duration(of: test))")
       return
@@ -129,6 +137,7 @@ public final class TextReporter: Reporter {
       }
       for error in report.errors { write("\n\(style.badge("ERROR", "41")) \(describe(error))") }
       write(style.dim("\n log: \(report.logPath)"))
+      if minimal, !failed.isEmpty { write(style.dim(" rerun: xct --last-failed")) }
     }
     let recorded = report.snapshots.entries.filter { $0.change != .failed }
     if !recorded.isEmpty {
@@ -179,6 +188,7 @@ public final class TextReporter: Reporter {
       }
       write(" \(style.dim("Snapshots")) \(snapshots.joined(separator: style.dim(" | ")))")
     }
+    if minimal { return }
     write(
       " \(style.dim("Duration"))  \(formatDuration(report.buildDuration + report.testDuration)) "
         + style.dim("(build \(formatDuration(report.buildDuration)), tests \(formatDuration(report.testDuration)))"))

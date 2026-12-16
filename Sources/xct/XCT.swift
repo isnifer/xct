@@ -57,14 +57,15 @@ struct Selection: ParsableArguments {
 
 struct Output: ParsableArguments {
   enum Kind: String, ExpressibleByArgument, CaseIterable {
-    case `default`, verbose, json, junit
+    case `default`, verbose, minimal, agent, json, junit
     case githubActions = "github-actions"
   }
 
   @Option(
     help: """
-      default: a line per suite; verbose: a line per test; json: one JSON document; junit: JUnit XML; \
-      github-actions: failures as annotations. Repeat for several. On GitHub Actions, github-actions is added.
+      default: a line per suite; verbose: a line per test; minimal (or agent): only the failures and the counts, \
+      the default when an AI coding agent runs xct; json: one JSON document; junit: JUnit XML; github-actions: \
+      failures as annotations. Repeat for several. On GitHub Actions, github-actions is added.
       """)
   var reporter: [Kind] = []
 
@@ -84,7 +85,8 @@ struct Output: ParsableArguments {
       files[kind] = parts[1]
     }
     let environment = ProcessInfo.processInfo.environment
-    var kinds = reporter.isEmpty ? [Kind.default] : reporter
+    // Like vitest: the minimal report when an AI coding agent runs xct.
+    var kinds = reporter.isEmpty ? [CodingAgent.isDetected() ? Kind.minimal : .default] : reporter
     let toStandardOutput = kinds.filter { ($0 == .json || $0 == .junit) && files[$0] == nil }
     if toStandardOutput.count > 1 {
       throw ValidationError("json and junit cannot both write to standard output: give one an --output-file")
@@ -110,6 +112,7 @@ struct Output: ParsableArguments {
       switch kind {
       case .default: TextReporter(style: .detect(), verbose: false, tag: tag, write: human)
       case .verbose: TextReporter(style: .detect(), verbose: true, tag: tag, write: human)
+      case .minimal, .agent: TextReporter(style: .detect(), verbose: false, minimal: true, tag: tag, write: human)
       case .json: JSONReporter(write: writer(.json))
       case .junit: JUnitReporter(write: writer(.junit))
       case .githubActions:
@@ -142,6 +145,7 @@ struct Run: ParsableCommand {
     help: "Run each test up to this many times, stopping at its first failure, to find flaky tests.")
   var repeatCount: Int?
   @Flag(help: "Measure line coverage and check the run's coverage.lines.") var coverage = false
+  @Flag(help: "Run only the tests that failed in the last runs, on the devices where they failed.") var lastFailed = false
 
   func validate() throws {
     if retry != nil, repeatCount != nil { throw ValidationError("--retry and --repeat cannot go together") }
@@ -152,14 +156,28 @@ struct Run: ParsableCommand {
   func run() throws {
     Interruption.install()
     let plan = try withExitCodes { try selection.plan() }
-    let (config, steps) = (plan.config, plan.steps)
+    let config = plan.config
+    var steps = plan.steps
+    var options = RunOptions(
+      filters: Selection.split(filters), bail: bail, passWithNoTests: passWithNoTests, updateSnapshots: update,
+      retry: retry, repeatCount: repeatCount, coverage: coverage)
+    if lastFailed {
+      let failed = steps.map { step in
+        let ids = LastFailed.load(of: LastFailed.file(root: config.directory, run: step.run.name, device: step.device.name))
+        return options.filters.isEmpty ? ids : TestEnumeration.select(ids, matching: options.filters)
+      }
+      steps = steps.indices.filter { !failed[$0].isEmpty }.map { steps[$0] }
+      guard !steps.isEmpty else {
+        FileHandle.standardError.write(Data("no failed test to run\n".utf8))
+        throw ExitCode(0)
+      }
+      options.filters = Array(Set(failed.joined())).sorted()
+      options.passWithNoTests = true
+    }
     let reporter = try output.make()
     let lanes = try Lanes(steps: steps, root: config.directory, output: output)
     defer { lanes.shutDownSimulators() }
-    let reports = try lanes.runAll(
-      options: RunOptions(
-        filters: Selection.split(filters), bail: bail, passWithNoTests: passWithNoTests, updateSnapshots: update,
-        retry: retry, repeatCount: repeatCount, coverage: coverage))
+    let reports = try lanes.runAll(options: options)
     reporter.finished(reports)
     throw ExitCode(reports.map { $0.outcome.exitCode }.max() ?? 0)
   }

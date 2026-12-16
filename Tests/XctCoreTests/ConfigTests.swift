@@ -548,4 +548,56 @@ private func problems(_ json: String) -> [String] {
     #expect(output.contains("<skipped/>"))
     #expect(XMLParser(data: Data(output.utf8)).parse())
   }
+
+  @Test func anAgentIsDetectedTheWayVitestDetectsIt() {
+    #expect(CodingAgent.isDetected(in: ["CLAUDECODE": "1"], standardOutputIsTerminal: true))
+    #expect(CodingAgent.isDetected(in: ["AI_AGENT": "mine"], standardOutputIsTerminal: true))
+    #expect(CodingAgent.isDetected(in: ["PATH": "/Users/me/.pi/agent/bin:/usr/bin"], standardOutputIsTerminal: true))
+    #expect(CodingAgent.isDetected(in: ["TERM_PROGRAM": "kiro"], standardOutputIsTerminal: false))
+    #expect(!CodingAgent.isDetected(in: ["TERM_PROGRAM": "kiro"], standardOutputIsTerminal: true))
+    #expect(!CodingAgent.isDetected(in: ["CLAUDECODE": "", "PATH": "/usr/bin"], standardOutputIsTerminal: false))
+  }
+
+  @Test func theMinimalReportShowsOnlyFailuresCountsAndTheRerun() {
+    var lines: [String] = []
+    let reporter = TextReporter(style: Style(colors: false), verbose: false, minimal: true, directory: "/work") {
+      lines.append($0)
+    }
+    let failed = TestResult(
+      id: "T/S/b()", target: "T", suite: "S", name: "b()", status: .failed, duration: 0.5,
+      issues: [Issue(message: "boom", file: "/work/Tests/S.swift", line: 3)])
+    let passed = TestResult(id: "T/S/a()", target: "T", suite: "S", name: "a()", status: .passed, duration: 0.25, issues: [])
+    reporter.runStarted(name: "S", scheme: "S", destination: "macOS", slowTestThreshold: 0.3)
+    reporter.building()
+    reporter.testFinished(passed)
+    reporter.testFinished(failed)
+    reporter.suiteFinished(target: "T", suite: "S")
+    reporter.runFinished(
+      RunReport(
+        name: "S", scheme: "S", destination: "macOS", outcome: .failed, buildDuration: 1, testDuration: 2,
+        tests: [passed, failed], errors: [], logPath: "/logs/test.log", resultBundlePath: nil))
+    #expect(
+      lines == [
+        [
+          "\n⎯⎯⎯ Failed Tests 1 ⎯⎯⎯",
+          "\nFAIL T/S/b()",
+          "boom\n  ❯ Tests/S.swift:3",
+          "\n log: /logs/test.log",
+          " rerun: xct --last-failed",
+          "",
+          " Tests     1 failed | 1 passed (2)",
+        ].joined(separator: "\n")
+      ])
+  }
+
+  @Test func lastFailedKeepsEarlierFailuresOfTestsThatDidNotRun() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "xct-last-failed-\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    func test(_ id: String, _ status: TestStatus) -> TestResult {
+      TestResult(id: id, target: "T", suite: "S", name: id, status: status, duration: 0, issues: [])
+    }
+    LastFailed.save([test("a", .failed), test("b", .failed), test("c", .passed)], of: file)
+    LastFailed.save([test("a", .passed), test("c", .failed)], of: file)
+    #expect(LastFailed.load(of: file) == ["b", "c"])
+  }
 }

@@ -16,21 +16,26 @@ struct CommandTests {
     let output: String
   }
 
-  func xct(_ arguments: [String], in fixture: String) throws -> Result {
-    let process = try start(arguments, in: fixture)
+  func xct(_ arguments: [String], in fixture: String, environment: [String: String] = [:]) throws -> Result {
+    let process = try start(arguments, in: fixture, environment: environment)
     let output = process.output.fileHandleForReading.readDataToEndOfFile()
     process.process.waitUntilExit()
     return Result(status: process.process.terminationStatus, output: String(decoding: output, as: UTF8.self))
   }
 
-  func start(_ arguments: [String], in fixture: String) throws -> (process: Process, output: Pipe) {
+  func start(_ arguments: [String], in fixture: String, environment: [String: String] = [:]) throws -> (
+    process: Process, output: Pipe
+  ) {
     let binary = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCT_BINARY"]))
     let process = Process()
     process.executableURL = binary
     process.arguments = arguments
     process.currentDirectoryURL = Self.package.appending(path: "Fixtures/\(fixture)")
     // CI keeps snapshot tests from writing references; these tests check what a developer's machine does.
-    process.environment = ProcessInfo.processInfo.environment.filter { $0.key != "FORCE_COLOR" && $0.key != "CI" }
+    // An agent running these tests would get the minimal report: they check what a developer sees unless told.
+    process.environment = ProcessInfo.processInfo.environment
+      .filter { $0.key != "FORCE_COLOR" && $0.key != "CI" && !CodingAgent.variables.contains($0.key) }
+      .merging(environment) { $1 }
     let pipe = Pipe()
     process.standardOutput = pipe
     try process.run()
@@ -96,6 +101,21 @@ struct CommandTests {
     }
     #expect(result.output.contains("XCTAssertEqual failed: (\"4\") is not equal to (\"5\") - two and two"))
     #expect(result.output.contains(" Tests     2 failed | "))
+  }
+
+  @Test func anAgentGetsOnlyTheFailuresAndRerunsThemWithLastFailed() throws {
+    let failing = try xct(["--run", "failing"], in: "Sample", environment: ["AI_AGENT": "claude"])
+    #expect(failing.status == 1)
+    #expect(failing.output.contains("FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()"))
+    #expect(failing.output.contains(" rerun: xct --last-failed"))
+    #expect(failing.output.contains(" Tests     2 failed | "))
+    #expect(!failing.output.contains("RUN "))
+    #expect(!failing.output.contains(" ✓ "))
+    #expect(!failing.output.contains("Duration"))
+
+    let rerun = try xct(["--run", "failing", "--last-failed", "--reporter", "verbose"], in: "Sample")
+    #expect(rerun.status == 1)
+    #expect(rerun.output.contains(" Tests     2 failed | 0 passed (2)"))
   }
 
   @Test func aFilterRunsOnlyMatchingTests() throws {
@@ -226,7 +246,8 @@ struct CommandTests {
     process.executableURL = binary
     process.arguments = ["watch", "--run", "failing"]
     process.currentDirectoryURL = Self.package.appending(path: "Fixtures/Sample")
-    process.environment = ProcessInfo.processInfo.environment.filter { $0.key != "FORCE_COLOR" && $0.key != "CI" }
+    process.environment = ProcessInfo.processInfo.environment
+      .filter { $0.key != "FORCE_COLOR" && $0.key != "CI" && !CodingAgent.variables.contains($0.key) }
     let input = Pipe()
     let output = Pipe()
     let errors = Pipe()
