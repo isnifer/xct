@@ -55,7 +55,7 @@ private func resource(_ name: String) throws -> Data {
       ])
     let nested = try #require(tests.first { $0.name == "addsNegative()" })
     #expect(nested.suite == "Addition/Nested")
-    #expect(tests.filter { $0.status != .failed }.allSatisfy(\.issues.isEmpty))
+    #expect(tests.allSatisfy { $0.status == .failed || $0.issues.isEmpty })
   }
 
   @Test func buildErrorsPointAtTheirSourceCountingFromOne() throws {
