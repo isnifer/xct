@@ -1,0 +1,18 @@
+{
+  "$schema": "../../schema/xct.config.schema.json",
+  "simulators": {
+    "iphone": { "platform": "iOS", "model": "iPhone 18 Pro" },
+    "apple-tv": { "platform": "tvOS", "model": "Apple TV 4K (3rd generation)" }
+  },
+  "runs": [
+    { "name": "ui", "project": "App.xcodeproj", "scheme": "App", "devices": ["iphone", "apple-tv"], "slowTestThreshold": 30000 },
+    {
+      "name": "ui-failing",
+      "project": "App.xcodeproj",
+      "scheme": "App",
+      "devices": ["iphone", "apple-tv"],
+      "slowTestThreshold": 30000,
+      "testEnvironment": { "APP_FAIL": "1" }
+    }
+  ]
+}

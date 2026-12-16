@@ -222,5 +222,5 @@ Xcode of GitHub's macOS runners.
 ```sh
 mise tasks                   # every command
 mise run test                # unit tests
-mise run test:integration    # unit tests, then the built xct on the fixture packages in Fixtures/
+mise run test:integration    # unit tests, then the built xct on the fixtures in Fixtures/
 ```

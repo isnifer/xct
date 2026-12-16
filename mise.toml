@@ -9,7 +9,7 @@ description = "Unit tests: parsers, configuration, simulator choice, the text re
 run = "swift test"
 
 [tasks."test:integration"]
-description = "Unit tests, then the built xct on the fixture packages on the Mac (builds and runs real tests)"
+description = "Unit tests, then the built xct on the fixtures in Fixtures/ (builds and runs real tests; the UI fixture when this Mac has its simulators)"
 run = ['swift build', 'XCT_BINARY="$(swift build --show-bin-path)/xct" swift test']
 
 [tasks.install]

@@ -267,6 +267,26 @@ struct CommandTests {
     #expect(try xct(["--run", "sample", "--device", "android"], in: "Sample").status == 78)
   }
 
+  /// XCTest and Swift Testing UI tests of Fixtures/App on an iPhone and an Apple TV simulator, when this Mac has them.
+  /// A failed XCUIAutomation query relaunches the test runner; the report still counts every test once.
+  @Test(.enabled(if: try fitsThisMac(fixture: "App")))
+  func uiTestsOfBothFrameworksAreCountedAcrossARunnerRelaunch() throws {
+    let passing = try xct(["--run", "ui"], in: "App")
+    #expect(passing.status == 0)
+    #expect(passing.output.contains(" Tests     11 passed | 1 skipped (12)"))
+    #expect(passing.output.contains(" Tests     10 passed | 2 skipped (12)"))
+    let failing = try xct(["--run", "ui-failing"], in: "App")
+    #expect(failing.status == 1)
+    #expect(failing.output.contains("FAIL AppUITests/CounterXCTests/testFailsOnPurpose()"))
+    #expect(failing.output.contains("FAIL AppUITests/ServerSuiteTests/readsAMissingElement()"))
+    #expect(failing.output.contains(" Tests     4 failed | 7 passed | 1 skipped (12)"))
+    #expect(failing.output.contains(" Tests     4 failed | 6 passed | 2 skipped (12)"))
+  }
+
+  static func fitsThisMac(fixture: String) throws -> Bool {
+    try CommandTests().xct(["doctor"], in: fixture).status == 0
+  }
+
   @Test func doctorPassesAConfigurationThatFitsThisMac() throws {
     let result = try xct(["doctor"], in: "Sample")
     #expect(result.status == 0)
