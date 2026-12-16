@@ -241,6 +241,6 @@ A `--reporter` given on the command line wins.
 
 ```sh
 mise tasks                   # every command
-mise run test                # unit tests
+mise run test                # unit tests, run by this xct itself (xct.config.json)
 mise run test:integration    # unit tests, then the built xct on the fixtures in Fixtures/
 ```

@@ -5,8 +5,8 @@ description = "Build xct for debugging"
 run = "swift build"
 
 [tasks.test]
-description = "Unit tests: parsers, configuration, simulator choice, the text report"
-run = "swift test"
+description = "Unit tests (parsers, configuration, simulator choice, the reports), run by this xct itself"
+run = "swift run xct --run unit"
 
 [tasks."test:integration"]
 description = "Unit tests, then the built xct on the fixtures in Fixtures/ (builds and runs real tests; the UI fixture when this Mac has its simulators)"
