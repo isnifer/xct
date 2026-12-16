@@ -274,14 +274,14 @@ struct CommandTests {
   func uiTestsOfBothFrameworksAreCountedAcrossARunnerRelaunch() throws {
     let passing = try xct(["--run", "ui"], in: "App")
     #expect(passing.status == 0)
-    #expect(passing.output.contains(" Tests     11 passed | 1 skipped (12)"))
-    #expect(passing.output.contains(" Tests     10 passed | 2 skipped (12)"))
+    #expect(passing.output.contains(" Tests     13 passed | 1 skipped (14)"))
+    #expect(passing.output.contains(" Tests     12 passed | 2 skipped (14)"))
     let failing = try xct(["--run", "ui-failing"], in: "App")
     #expect(failing.status == 1)
     #expect(failing.output.contains("FAIL AppUITests/CounterXCTests/testFailsOnPurpose()"))
     #expect(failing.output.contains("FAIL AppUITests/ServerSuiteTests/readsAMissingElement()"))
-    #expect(failing.output.contains(" Tests     4 failed | 7 passed | 1 skipped (12)"))
-    #expect(failing.output.contains(" Tests     4 failed | 6 passed | 2 skipped (12)"))
+    #expect(failing.output.contains(" Tests     4 failed | 9 passed | 1 skipped (14)"))
+    #expect(failing.output.contains(" Tests     4 failed | 8 passed | 2 skipped (14)"))
   }
 
   static func xcodeIsAtLeast(_ version: String) throws -> Bool {
