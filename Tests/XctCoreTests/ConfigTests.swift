@@ -613,14 +613,22 @@ private func problems(_ json: String) -> [String] {
       report.iteration = iteration
       return report
     }
-    reporter.finished([pass(1, .passed), pass(2, .failed), pass(3, .passed), pass(4, .failed)])
+    func crashed(_ iteration: Int, pid: Int) -> RunReport {
+      var report = pass(iteration, .passed)
+      let name = "T-Runner (\(pid)) encountered an error"
+      report.tests = [TestResult(id: "T/\(name)", target: "T", suite: "", name: name, status: .failed, duration: 0, issues: [])]
+      report.outcome = .failed
+      return report
+    }
+    reporter.finished([pass(1, .passed), pass(2, .failed), crashed(3, pid: 41), pass(4, .failed), crashed(5, pid: 97)])
     #expect(
       lines == [
         [
           "\nITERATIONS",
-          " × ui · ipad T/S/a() failed in 2 of 4: 2, 4",
+          " × ui · ipad T/S/a() failed in 2 of 5: 2, 4",
+          " × ui · ipad T/T-Runner encountered an error failed in 2 of 5: 3, 5",
           "",
-          " Iterations 2 failed | 2 passed (4)",
+          " Iterations 4 failed | 1 passed (5)",
         ].joined(separator: "\n")
       ])
   }

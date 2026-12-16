@@ -205,7 +205,10 @@ With several runs or devices the worst status wins.
    changes it, xct warns once and drops the live lines, the final report stays right.
 
 The whole xcodebuild log and the result bundles of the last run of each run and device live in
-`~/Library/Caches/xct/<project>/<run>-<device>/`; open the `.xcresult` in Xcode for screenshots and attachments.
+`~/Library/Caches/xct/<project>/<run>-<device>/`. What Xcode attached to the failed tests (screenshots, screen
+recordings, element descriptions, the crash log of a runner that crashed) is exported into its `attachments/`, and each
+file shows as an `attachment:` line under its failure and in the JSON report's `attachments`. UI snapshots open only in
+Xcode, from the `.xcresult`.
 
 Checked by hand with Xcode 27.2: macOS, and iOS 27, tvOS 27.2 and watchOS 27.0 simulators. CI runs the tests on the newest
 Xcode of GitHub's macOS runners.

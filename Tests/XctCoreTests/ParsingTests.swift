@@ -3,7 +3,8 @@ import Testing
 
 @testable import XctCore
 
-/// The resources are real xcodebuild and xcresulttool output of Fixtures/Sample run with SAMPLE_FAIL and of
+/// The resources are real xcodebuild and xcresulttool output of Fixtures/Sample run with SAMPLE_FAIL, of Fixtures/App
+/// run with APP_FAIL (attachments-manifest.json) and of
 /// Fixtures/Broken, with the checkout path replaced by /work.
 private func resource(_ name: String) throws -> Data {
   try Data(contentsOf: #require(Bundle.module.url(forResource: "Resources/\(name)", withExtension: nil)))
@@ -159,6 +160,8 @@ private func resource(_ name: String) throws -> Data {
     #expect(Hints.hint(for: "Test exceeded execution time allowance of 1 minute")?.contains("execution time allowance") == true)
     #expect(Hints.hint(for: "SecItemAdd failed: -34018")?.contains("host app") == true)
     #expect(Hints.hint(for: "Snapshot does not match reference.")?.contains("xct -u") == true)
+    #expect(
+      Hints.hint(for: "The test runner exited with code 75 before finishing running tests.")?.contains("TestScoping") == true)
     #expect(Hints.hint(for: "XCTAssertEqual failed") == nil)
     #expect(Hints.annotate(Issue(message: "x", hint: "kept")).hint == "kept")
   }
@@ -232,5 +235,39 @@ private func resource(_ name: String) throws -> Data {
 
   @Test func usesNoMoreWorkersThanSuites() {
     #expect(Runner.split(["T/Only/a()", "T/Only/b()"], into: 4, durations: [:]) == [["T/Only/a()", "T/Only/b()"]])
+  }
+}
+
+@Suite struct AttachmentTests {
+  @Test func theFilesOfEachFailedTestAreFoundByItsIdentifier() throws {
+    func failed(_ suite: String, _ name: String) -> TestResult {
+      TestResult(
+        id: "AppUITests/\(suite)/\(name)", target: "AppUITests", suite: suite, name: name, status: .failed, duration: 0,
+        issues: [])
+    }
+    let tests = [failed("CounterXCTests", "testFailsOnPurpose()"), failed("ServerSuiteTests", "readsAMissingElement()")]
+    let files = try ResultBundle.parseAttachments(
+      resource("attachments-manifest.json"), of: tests, directory: URL(fileURLWithPath: "/out"))
+    #expect(
+      files == [
+        "AppUITests/CounterXCTests/testFailsOnPurpose()": [
+          "/out/2AC15503-0432-4F90-A234-EC90E026B897.png", "/out/2C61AF72-CC3B-41E1-83B9-07C08A7A91F6.mp4",
+        ],
+        "AppUITests/ServerSuiteTests/readsAMissingElement()": [
+          "/out/7D5DE8EC-53C4-49AA-BE04-21D9AE92EF65.txt", "/out/F2B4436A-0BD7-40FF-B90E-63F22D2A026B.txt",
+          "/out/F37E0293-7C0D-46EF-9CC9-950C4DBF9C7E.jpeg", "/out/30B8880C-FF41-46C2-B58E-8616ECD6E7BF.jpeg",
+        ],
+      ])
+  }
+
+  @Test func aCrashedRunnerKeepsItsCrashLog() throws {
+    let manifest = #"""
+      [{"attachments": [{"exportedFileName": "B4.ips"}], "testIdentifier": "AppUITests-Runner (63234) encountered an error"}]
+      """#
+    let runner = TestResult(
+      id: "AppUITests/AppUITests-Runner (63234) encountered an error", target: "AppUITests", suite: "",
+      name: "AppUITests-Runner (63234) encountered an error", status: .failed, duration: 0, issues: [])
+    let files = try ResultBundle.parseAttachments(Data(manifest.utf8), of: [runner], directory: URL(fileURLWithPath: "/out"))
+    #expect(files == [runner.id: ["/out/B4.ips"]])
   }
 }

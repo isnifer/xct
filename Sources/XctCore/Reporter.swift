@@ -134,6 +134,7 @@ public final class TextReporter: Reporter {
       for test in failed {
         write("\n\(style.badge("FAIL", "41")) \(test.id)")
         test.issues.forEach { write(describe($0)) }
+        test.attachments.forEach { write(style.dim("  attachment: \($0)")) }
       }
       for error in report.errors { write("\n\(style.badge("ERROR", "41")) \(describe(error))") }
       write(style.dim("\n log: \(report.logPath)"))
@@ -202,7 +203,8 @@ public final class TextReporter: Reporter {
     var order: [String] = []
     for report in reports {
       for test in report.tests where test.status == .failed {
-        let key = "\(report.name) \(test.id)"
+        // A crashed runner is a test named with its process: one line for every pass it crashed in.
+        let key = "\(report.name) \(test.id.replacing(/-Runner \(\d+\)/, with: "-Runner"))"
         if failures[key] == nil { order.append(key) }
         failures[key, default: []].append(report.iteration!)
       }

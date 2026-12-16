@@ -311,6 +311,8 @@ struct CommandTests {
     #expect(failing.status == 1)
     #expect(failing.output.contains("FAIL AppUITests/CounterXCTests/testFailsOnPurpose()"))
     #expect(failing.output.contains("FAIL AppUITests/ServerSuiteTests/readsAMissingElement()"))
+    #expect(failing.output.contains("/ui-failing-iphone/attachments/"))
+    #expect(failing.output.contains(".mp4"))
     #expect(failing.output.contains(" Tests     4 failed | 9 passed | 1 skipped (14)"))
     #expect(failing.output.contains(" Tests     4 failed | 8 passed | 2 skipped (14)"))
   }

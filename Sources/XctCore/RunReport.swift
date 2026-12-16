@@ -33,6 +33,8 @@ public struct TestResult: Codable, Equatable, Sendable {
   public var issues: [Issue]
   /// Attempts that failed before the test passed on a retry: above 0, the test is flaky.
   public var failedAttempts = 0
+  /// Files Xcode attached to the failed test: screenshots, screen recordings, element descriptions.
+  public var attachments: [String] = []
 }
 
 public enum RunOutcome: String, Codable, Sendable {

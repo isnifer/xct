@@ -19,6 +19,10 @@ enum Hints {
       "CI writes no snapshots. Run the test with xct on a developer Mac to record the reference, and commit it."
     ),
     (
+      "The test runner exited with code",
+      "XCTest restarted the test runner, and the failure may show on a test other than the one that ran: the log shows the last test that started. In a Swift Testing UI test, wait with await, never block the main actor for 30 s or more (sleep, a synchronous wait), and end the app in a TestScoping trait as the test ends, not in the suite's deinit."
+    ),
+    (
       "Unable to find a device matching the provided destination specifier",
       "xcodebuild cannot see the device. Run xct doctor; a physical device must be paired, unlocked and reachable."
     ),

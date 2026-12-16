@@ -154,6 +154,16 @@ public final class Runner {
 
     do {
       report.tests = try ResultBundle.tests(at: bundle)
+      let failed = report.tests.filter { $0.status == .failed }
+      if !failed.isEmpty {
+        do {
+          let files = try ResultBundle.exportAttachments(
+            of: failed, bundle: bundle, into: setup.artifacts.appending(path: "attachments"))
+          for index in report.tests.indices { report.tests[index].attachments = files[report.tests[index].id] ?? [] }
+        } catch {
+          reporter.warn("cannot export the attachments of the failed tests: \(error)")
+        }
+      }
     } catch {
       // A stopped or crashed session can leave no readable bundle: the live stream is all there is, and the report
       // says so.

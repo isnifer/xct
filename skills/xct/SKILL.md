@@ -68,6 +68,9 @@ is the result: 0 passed, 1 a test failed or none matched, 2 the build failed, 70
   with a diff. When the change is intended, `xct -u` rewrites it; never edit a reference by hand.
 - A failure xct recognises carries a `hint:` line (in JSON, the issue's `hint`): it says what to do. Follow it before
   digging into the log.
+- A failed UI test lists its `attachment:` files: screenshots (`.png`, `.jpeg`) you can read, screen recordings
+  (`.mp4`), element descriptions (`.txt`) and a crashed runner's crash log (`.ips`). Look at the screenshot before
+  guessing what the screen showed.
 - A flaky test (`↻`, passed on a retry) still needs a fix: find it with `xct --repeat 20 <test>`. A failure that
   depends on the tests before it (state, a teardown) shows only when the whole set runs again: `xct --iterations 5
   [--run …] [filters]` runs it 5 times over and ends with which test failed in which pass, and each failing pass's

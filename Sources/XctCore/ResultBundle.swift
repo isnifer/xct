@@ -31,6 +31,41 @@ public enum ResultBundle {
     return try parseTests(data)
   }
 
+  /// The attachments Xcode kept for the failed tests (screenshots, screen recordings, element descriptions; by default
+  /// it keeps none for a test that passed), exported into `directory`: their files by `Target/Suite/test()`.
+  public static func exportAttachments(of tests: [TestResult], bundle: URL, into directory: URL) throws -> [String: [String]] {
+    _ = try Shell.capture([
+      "xcresulttool", "export", "attachments", "--path", bundle.path, "--output-path", directory.path,
+    ])
+    return try parseAttachments(
+      Data(contentsOf: directory.appending(path: "manifest.json")), of: tests, directory: directory)
+  }
+
+  /// A manifest entry names its test as `Suite/test()`, and its target in a URL,
+  /// `test://com.apple.xcode/<project>/<Target>/…`; a runner that crashed is named without a URL, with its crash log.
+  /// Files without an extension (UI snapshots) open only in Xcode, so they are left out.
+  static func parseAttachments(_ data: Data, of tests: [TestResult], directory: URL) throws -> [String: [String]] {
+    struct Entry: Decodable {
+      struct Attachment: Decodable { let exportedFileName: String }
+      let testIdentifier: String?
+      let testIdentifierURL: String?
+      let attachments: [Attachment]
+    }
+    var files: [String: [String]] = [:]
+    for entry in try JSONDecoder().decode([Entry].self, from: data) {
+      guard
+        let identifier = entry.testIdentifier,
+        let test = tests.first(where: { test in
+          test.id == "\(test.target)/\(identifier)"
+            && entry.testIdentifierURL.map { $0.contains("/\(test.target)/") } != false
+        })
+      else { continue }
+      files[test.id, default: []] += entry.attachments.map(\.exportedFileName).filter { $0.contains(".") }
+        .map { directory.appending(path: $0).path }
+    }
+    return files
+  }
+
   public static func buildErrors(at bundle: URL) throws -> [Issue] {
     try parseBuildErrors(Shell.capture(["xcresulttool", "get", "build-results", "--path", bundle.path]))
   }
