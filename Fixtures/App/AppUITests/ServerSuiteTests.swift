@@ -7,8 +7,9 @@ import UIKit
 let failOnPurpose = ProcessInfo.processInfo.environment["APP_FAIL"] != nil
 
 /// muon-tv's base class as a Swift Testing suite: init starts the fake server and launches the app against it, the
-/// isolated deinit stops both. A test whose cleanup did not run leaves the port bound, so the next init throws.
-@MainActor @Suite(.serialized) final class ServerSuiteTests {
+/// trait ends the app as the test ends and the isolated deinit stops the server. A test whose cleanup did not run
+/// leaves the port bound, so the next init throws.
+@MainActor @Suite(.serialized, .endsAppAfterEachTest) final class ServerSuiteTests {
   let server: FakeServer
   let app = XCUIApplication()
 
@@ -20,7 +21,6 @@ let failOnPurpose = ProcessInfo.processInfo.environment["APP_FAIL"] != nil
   }
 
   isolated deinit {
-    app.terminate()
     server.stop()
     RunnerLog.append("cleanup \(Test.current?.name ?? "?")")
   }
