@@ -1,3 +1,4 @@
+import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
 import * as Fiber from 'effect/Fiber'
 import * as FileSystem from 'effect/FileSystem'
@@ -14,9 +15,14 @@ type XcodebuildInvocation = {
   readonly testEnvironment: Record.ReadonlyRecord<string, string>
 }
 
+/** Closing the scope while xcodebuild runs means quitting at once: SIGINT, then SIGKILL after this long. */
+const SCOPE_CLOSE_KILL_AFTER = Duration.seconds(1)
+
 /**
- * Starts xcodebuild with its whole output in the log. Its `exitStatus` waits for xcodebuild to exit and the log to hold all
- * of its output; `interrupt` stops it the way Ctrl-C does, the tests it runs included. Closing the scope interrupts xcodebuild the way Ctrl-C does, so it still writes its result bundle.
+ * Starts xcodebuild in its own process group, with its whole output in the log. Its `exitStatus` waits for xcodebuild to
+ * exit and the log to hold all of its output; `interrupt` sends the group the SIGINT of Ctrl-C and returns at once, so
+ * xcodebuild stops the tests and still writes its result bundle while `exitStatus` waits, and a second Ctrl-C can cut
+ * that wait short.
  */
 const startXcodebuild = Effect.fn('startXcodebuild')(function* (invocation: XcodebuildInvocation) {
   const spawner = yield* ChildProcessSpawner
@@ -28,6 +34,7 @@ const startXcodebuild = Effect.fn('startXcodebuild')(function* (invocation: Xcod
       extendEnv: true,
       stdin: 'ignore',
       killSignal: 'SIGINT',
+      forceKillAfter: SCOPE_CLOSE_KILL_AFTER,
     }),
   )
   const logged = yield* xcodebuild.all.pipe(
@@ -37,7 +44,7 @@ const startXcodebuild = Effect.fn('startXcodebuild')(function* (invocation: Xcod
 
   return {
     exitStatus: Fiber.join(logged).pipe(Effect.andThen(xcodebuild.exitStatus)),
-    interrupt: xcodebuild.kill({ killSignal: 'SIGINT' }),
+    interrupt: Effect.sync(() => process.kill(-Number(xcodebuild.pid), 'SIGINT')),
   }
 })
 

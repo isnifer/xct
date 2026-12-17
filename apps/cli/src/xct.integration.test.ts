@@ -9,6 +9,7 @@ import * as FileSystem from 'effect/FileSystem'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import * as Stream from 'effect/Stream'
+import * as TestClock from 'effect/testing/TestClock'
 
 const SAMPLE = `${import.meta.dirname}/../../../Fixtures/Sample`
 const APP = `${import.meta.dirname}/../../../Fixtures/App`
@@ -36,6 +37,9 @@ const xctIn = (directory: string, ...args: ReadonlyArray<string>) =>
     }
   }).pipe(Effect.provide(BunServices.layer))
 const xct = (...args: ReadonlyArray<string>) => xctIn(SAMPLE, ...args)
+/** A person presses Ctrl-C again a moment after xct says it is stopping, not at once. */
+const SECOND_PRESS_DELAY = Duration.seconds(1)
+
 const pressCtrlCAfterTheFirstTest = (times: number) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -70,6 +74,7 @@ const pressCtrlCAfterTheFirstTest = (times: number) =>
     process.kill(-Number(handle.pid), 'SIGINT')
     if (times === 2) {
       yield* Deferred.await(stopping)
+      yield* TestClock.withLive(Effect.sleep(SECOND_PRESS_DELAY))
       process.kill(-Number(handle.pid), 'SIGINT')
     }
     const [took, exitCode] = yield* Effect.timed(handle.exitCode)
