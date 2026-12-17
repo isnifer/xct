@@ -68,14 +68,12 @@ layer(BunServices.layer, { excludeTestServices: true })(
           const png =
             first === null
               ? null
-              : yield* screens
-                  .capture(first.udid)
-                  .pipe(
-                    Effect.repeat({
-                      until: taken => taken !== null,
-                      times: CAPTURES_AFTER_BOOT - 1,
-                    }),
-                  )
+              : yield* screens.capture(first.udid).pipe(
+                  Effect.repeat({
+                    until: taken => taken !== null,
+                    times: CAPTURES_AFTER_BOOT - 1,
+                  }),
+                )
 
           expect([
             outsideXct,
