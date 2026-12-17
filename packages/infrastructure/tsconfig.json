@@ -10,7 +10,13 @@
           "missingConcurrencyOption": "error",
           "promiseAllInEffect": "error"
         },
-        "allowedUnstableApis": ["@effect/vitest", "effect/FileSystem", "@effect/platform-bun"]
+        "allowedUnstableApis": [
+          "@effect/vitest",
+          "effect/FileSystem",
+          "@effect/platform-bun",
+          "effect/process/ChildProcess",
+          "effect/process/ChildProcessSpawner"
+        ]
       }
     ]
   }
