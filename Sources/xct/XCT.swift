@@ -222,9 +222,14 @@ struct Watch: ParsableCommand {
     let keys = Keys()
     defer { keys.restore() }
     // In Rex, each simulator's screen next to the report while watch runs.
-    var simulators: [String] = []
-    for (_, device) in steps where !simulators.contains(device.name) {
-      if case .simulator = device.kind { simulators.append(device.name) }
+    var simulators: [(name: String, workers: Int)] = []
+    for (run, device) in steps {
+      guard case .simulator = device.kind else { continue }
+      if let index = simulators.firstIndex(where: { $0.name == device.name }) {
+        simulators[index].workers = max(simulators[index].workers, run.workers)
+      } else {
+        simulators.append((device.name, run.workers))
+      }
     }
     var panes: [String] = []
     if let anchor = ProcessInfo.processInfo.environment["REX_BLOCK"], isatty(STDOUT_FILENO) == 1, !simulators.isEmpty,
@@ -313,6 +318,7 @@ struct Sim: ParsableCommand {
     discussion: "Needs a terminal that draws Kitty graphics: Rex, Ghostty, Kitty. Waits while the simulator is not booted.")
 
   @Argument(help: "A simulator device of the configuration.") var device: String
+  @Option(help: "Which of the simulators a run with workers tests on, from 1 in copy order.") var worker = 1
 
   func run() throws {
     Interruption.install()
@@ -335,33 +341,34 @@ struct Sim: ParsableCommand {
     draw("\u{1B}[?25l\u{1B}[2J")
     defer { draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[2J\u{1B}[H\u{1B}[?25h") }
     var size = winsize()
-    var shown = 0
+    // What the last frame was drawn for: an image of another size stays behind the new one.
+    var shown: [Int] = []
+    let waiting = worker == 1 ? "\(simulator ?? model) to boot" : "worker \(worker) to start"
     while !Interruption.isRequested {
-      let booted = (try? SimulatorScreen.booted(model: model, platform: chosen.platform, os: os, simulator: simulator)) ?? []
-      let screens = booted.compactMap { try? SimulatorScreen.screenshot(udid: $0.udid, to: file) }
-      guard !screens.isEmpty, screens.count == booted.count else {
-        if booted.isEmpty {
-          shown = 0
-          draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[H\u{1B}[2K\(device): waiting for \(simulator ?? model) to boot")
-          sleep(1)
-        } else {
-          // A screenshot that did not come in time keeps the last frame.
-          draw("\u{1B}[H\u{1B}[2K\(device): \(simulator ?? model) does not give its screen yet")
-          usleep(500_000)
-        }
+      guard let booted = try? SimulatorScreen.booted(model: model, platform: chosen.platform, os: os, simulator: simulator, worker: worker)
+      else {
+        shown = []
+        draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[H\u{1B}[2K\(device): waiting for \(waiting)")
+        sleep(1)
         continue
       }
-      if screens.count != shown {
-        draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[2J")
-        shown = screens.count
+      guard let png = try? SimulatorScreen.screenshot(udid: booted.udid, to: file) else {
+        // A screenshot that did not come in time keeps the last frame.
+        draw("\u{1B}[H\u{1B}[2K\(device) · \(booted.name) does not give its screen yet")
+        usleep(500_000)
+        continue
       }
       _ = ioctl(STDOUT_FILENO, TIOCGWINSZ, &size)
+      let geometry = [Int(size.ws_col), Int(size.ws_row), Int(size.ws_xpixel), Int(size.ws_ypixel)]
+      if geometry != shown {
+        draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[2J")
+        shown = geometry
+      }
       let columns = max(Int(size.ws_col), 1)
       let rows = max(Int(size.ws_row), 2)
       draw(
         SimulatorScreen.frame(
-          screens: screens, header: "\(device) · " + booted.map(\.name).joined(separator: ", "), columns: columns,
-          rows: rows - 1,
+          png: png, header: "\(device) · \(booted.name)", columns: columns, rows: rows - 1,
           cell: (Int(size.ws_xpixel) / columns, Int(size.ws_ypixel) / rows)))
       usleep(200_000)
     }

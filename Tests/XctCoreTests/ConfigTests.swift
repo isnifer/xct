@@ -680,22 +680,24 @@ private func problems(_ json: String) -> [String] {
   @Test func aSimulatorFrameIsAKittyImageInChunksUnderItsHeader() {
     let screen = png(width: 100, height: 200, bytes: 4000)
     let data = screen.base64EncodedString()
-    let frame = SimulatorScreen.frame(screens: [screen], header: "ipad · Team iPad", columns: 40, rows: 30, cell: (10, 20))
-    // 40 cells of 10 px are 400 px wide, so 800 px high: 40 rows of 20 px, more than 30: the rows decide.
+    let frame = SimulatorScreen.frame(png: screen, header: "ipad · Team iPad", columns: 40, rows: 30, cell: (10, 20))
+    // 40 cells of 10 px are 400 px wide, so 800 px high: 40 rows of 20 px, more than 30: the rows decide. 30 rows are
+    // 600 px high, so 300 px wide: 30 of the 40 cells, 5 free on each side.
     #expect(
       frame
-        == "\u{1B}[H\u{1B}[2Kipad · Team iPad\u{1B}[2;1H"
+        == "\u{1B}[H\u{1B}[2Kipad · Team iPad\u{1B}[2;6H"
         + "\u{1B}_Ga=T,f=100,i=1,q=2,C=1,r=30,m=1;\(data.prefix(4096))\u{1B}\\"
         + "\u{1B}_Gm=0;\(data.dropFirst(4096))\u{1B}\\")
   }
 
-  @Test func screensOfSeveralWorkersStandSideBySideEachInItsShareOfTheWidth() {
-    let screen = png(width: 100, height: 200, bytes: 100)
-    let frame = SimulatorScreen.frame(screens: [screen, screen], header: "ipad", columns: 40, rows: 30, cell: (10, 20))
-    // 20 cells of 10 px are 200 px wide, so 400 px high: 20 rows, which fit in 30: the share of the width decides.
-    #expect(frame.contains("\u{1B}[2;1H\u{1B}_Ga=T,f=100,i=1,q=2,C=1,c=20,m=0;"))
-    #expect(frame.contains("\u{1B}[2;21H\u{1B}_Ga=T,f=100,i=2,q=2,C=1,c=20,m=0;"))
+  @Test func aWideScreenTakesTheWholeWidthAndStandsInTheMiddleRows() {
+    let screen = png(width: 200, height: 100, bytes: 100)
+    let frame = SimulatorScreen.frame(png: screen, header: "ipad", columns: 40, rows: 30, cell: (10, 20))
+    // 40 cells of 10 px are 400 px wide, so 200 px high: 10 rows, which fit in 30: the width decides, and 10 rows stay
+    // free above and below.
+    #expect(frame.contains("\u{1B}[12;1H\u{1B}_Ga=T,f=100,i=1,q=2,C=1,c=40,m=0;"))
   }
+
 }
 
 @Suite struct ProgressTests {

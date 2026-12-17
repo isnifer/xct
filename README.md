@@ -140,8 +140,9 @@ xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 Colors appear only on a terminal; `NO_COLOR` turns them off and `FORCE_COLOR` on.
 
 `xct sim <device>` draws the screen of the device's simulator in the Kitty graphics protocol, which Kitty, Ghostty and
-Rex draw: the copy an xct tests on when the simulator is busy, and a waiting line while none is booted. In Rex, `xct
-watch` opens one such pane next to itself for each simulator it tests on, and closes them when it ends.
+Rex draw, whole and centered in the pane: the copy an xct tests on when the simulator is busy, and a waiting line while
+none is booted. A run with workers tests on several copies: `--worker 2` shows the second. In Rex, `xct watch` opens a
+pane next to itself for each simulator it tests on, one per worker, and closes them when it ends.
 
 On a terminal xct also reports its state to the tab in the Program Status Protocol (OSC 7501) that
 [Rex](https://www.superlogical.com/rex/docs/build/program-status.md) shows: working with the counts so far, then done or
