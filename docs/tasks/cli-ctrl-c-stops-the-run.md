@@ -17,5 +17,6 @@ A run ends as `interrupted`, with the results of the tests that ran, only when t
 
 - The CLI's entry point is its own `Runtime.makeRunMain`, not `BunRuntime.runMain`.
 - The first SIGINT completes `stop`; the run ends with an `interrupted` report of the tests that ran.
+- After the first SIGINT the CLI says at once that the run is stopping: xcodebuild takes about 30 seconds to cancel the tests, because the test process is outside its process group.
 - A second SIGINT interrupts the main fiber: xct exits at once, and xcodebuild still gets SIGINT from the run's finalizer.
 - A test sends the running CLI SIGINT and checks the `interrupted` report; another sends it twice and checks the immediate exit.
