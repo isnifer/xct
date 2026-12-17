@@ -9,6 +9,9 @@
     },
     {
       "path": "./packages/infrastructure"
+    },
+    {
+      "path": "./scripts"
     }
   ]
 }

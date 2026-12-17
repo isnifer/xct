@@ -12,10 +12,12 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "bun --bun vitest run",
-    "test:integration": "XCT_INTEGRATION=1 bun --bun vitest run"
+    "test:integration": "XCT_INTEGRATION=1 bun --bun vitest run",
+    "schema:suggestions": "bun scripts/fillSimulatorSuggestions.ts && oxfmt packages/application/src/config/knownSimulators.generated.ts"
   },
   "devDependencies": {
     "@effect/tsgo": "0.78.0",
+    "@types/bun": "1.4.5",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",

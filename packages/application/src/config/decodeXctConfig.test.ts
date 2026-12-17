@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import * as Effect from 'effect/Effect'
 import decodeXctConfig from './decodeXctConfig'
+import { KNOWN_MODELS, KNOWN_VERSIONS } from './knownSimulators.generated'
 
 const FILE = '/work/xct.config.ts'
 const problemsOf = (input: unknown) =>
@@ -373,6 +374,37 @@ describe(decodeXctConfig, () => {
               `simulators.phone-${index + 4}.settings.statusBar.time "${time}" is a date simctl refuses: write it with fractions of a second, e.g. "2026-12-14T05:41:00.000Z", or text such as "9:41"`,
           ),
       )
+    }),
+  )
+
+  it.effect('takes every simulator model and OS version it suggests, sorted and each once', () =>
+    Effect.gen(function* () {
+      const simulators = Object.fromEntries(
+        KNOWN_VERSIONS.flatMap((os, versionIndex) =>
+          KNOWN_MODELS.map((model, modelIndex) => [
+            `sim-${versionIndex}-${modelIndex}`,
+            { platform: 'iOS', model, os },
+          ]),
+        ),
+      )
+      yield* decodeXctConfig(
+        { simulators, runs: [{ name: 'ui', devices: Object.keys(simulators) }] },
+        FILE,
+      )
+
+      expect([
+        KNOWN_MODELS.length > 0 && KNOWN_VERSIONS.length > 0,
+        KNOWN_MODELS.toSorted((a, b) => a.localeCompare(b)),
+        new Set(KNOWN_MODELS).size,
+        KNOWN_VERSIONS.toSorted((a, b) => a.localeCompare(b, 'en', { numeric: true })),
+        new Set(KNOWN_VERSIONS).size,
+      ]).toStrictEqual([
+        true,
+        [...KNOWN_MODELS],
+        KNOWN_MODELS.length,
+        [...KNOWN_VERSIONS],
+        KNOWN_VERSIONS.length,
+      ])
     }),
   )
 })

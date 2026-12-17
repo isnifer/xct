@@ -1,5 +1,6 @@
 import * as Schema from 'effect/Schema'
 import DevicePlatform from '#application/config/DevicePlatform'
+import { KNOWN_MODELS, KNOWN_VERSIONS } from '#application/config/knownSimulators.generated'
 import StatusBar from '#application/config/StatusBar'
 
 /** Settings simctl supports on iOS only: tvOS answers "unsupported" to them (checked with Xcode 27.2). */
@@ -15,9 +16,11 @@ const IOS_ONLY = [
 const Simulator = Schema.Struct({
   platform: DevicePlatform,
   /** The device type, e.g. "iPhone 17 Pro". */
-  model: Schema.NonEmptyString,
+  model: Schema.Union([Schema.Literals(KNOWN_MODELS), Schema.StringForLiteralAutocomplete]).check(
+    Schema.isNonEmpty(),
+  ),
   os: Schema.optionalKey(
-    Schema.String.check(
+    Schema.Union([Schema.Literals(KNOWN_VERSIONS), Schema.StringForLiteralAutocomplete]).check(
       Schema.makeFilter(
         version =>
           /^\d+(\.\d+){0,2}$/.test(version) || `"${version}" is not a version like "26.2" or "26"`,
