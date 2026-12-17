@@ -1,3 +1,4 @@
+import XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import type * as Brand from 'effect/Brand'
 import * as Schema from 'effect/Schema'
 
@@ -15,13 +16,7 @@ export default class RunnerRequest extends Schema.Class<
   folder: Schema.NonEmptyString,
   /** Where xcodebuild runs: the directory of the configuration, or of the Swift package the run tests. */
   directory: Schema.NonEmptyString,
-  /** The project or workspace xcodebuild opens; none for a Swift package, which its directory is. */
-  container: Schema.NullOr(
-    Schema.Union([
-      Schema.TaggedStruct('Project', { path: Schema.NonEmptyString }),
-      Schema.TaggedStruct('Workspace', { path: Schema.NonEmptyString }),
-    ]),
-  ),
+  container: Schema.NullOr(XcodeContainer),
   scheme: Schema.NonEmptyString,
   destination: Schema.NonEmptyString,
   passesWithNoTests: Schema.Boolean,

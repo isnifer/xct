@@ -9,6 +9,7 @@ import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import RunOutcomeSeverity from '@xct/domain/value-objects/RunOutcomeSeverity'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import XcodebuildArtifacts from '@xct/infrastructure/xcodebuild/XcodebuildArtifacts'
+import XcodebuildSchemeCatalog from '@xct/infrastructure/xcodebuild/XcodebuildSchemeCatalog'
 import XcodebuildTestRunner from '@xct/infrastructure/xcodebuild/XcodebuildTestRunner'
 import { Command, Flag } from 'effect/cli'
 import * as Console from 'effect/Console'
@@ -101,6 +102,16 @@ const xct = Command.make(
                 ? 'the chosen runs test only on physical devices: name them with --device, or add --physical'
                 : `no chosen run tests on ${chosen.join(', ')}`,
           }),
+        SchemesUnreadable: ({ directory: where, reason }) =>
+          new RunRefused({ reason: `cannot list the schemes in ${where}: ${reason}` }),
+        NoScheme: ({ run, directory: where }) =>
+          new RunRefused({
+            reason: `run "${run}" names no scheme, and ${where} has none: set its project, workspace or package to where the tests are`,
+          }),
+        SeveralSchemes: ({ run, schemes }) =>
+          new RunRefused({
+            reason: `run "${run}" names no scheme; name one of ${schemes.join(', ')}`,
+          }),
         NotPortedYet: ({ feature }) =>
           new RunRefused({ reason: `${feature} is not ported to the TypeScript xct yet` }),
       }),
@@ -130,6 +141,7 @@ xct.pipe(
   Effect.provide(
     Layer.mergeAll(
       XctConfigFile,
+      XcodebuildSchemeCatalog,
       XcodebuildTestRunner.pipe(
         Layer.provide(
           Layer.succeed(XcodebuildArtifacts, { directory: `${homedir()}/Library/Caches/xct` }),

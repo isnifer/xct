@@ -8,6 +8,7 @@ import TestAttempted from '@xct/domain/events/TestAttempted'
 import Issue from '@xct/domain/value-objects/Issue'
 import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import TestId from '@xct/domain/value-objects/TestId'
+import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import * as Cause from 'effect/Cause'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
@@ -16,7 +17,10 @@ import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
 import * as Stream from 'effect/Stream'
 import decodeXctConfig from '#application/config/decodeXctConfig'
+import NoScheme from '#application/errors/NoScheme'
 import NotPortedYet from '#application/errors/NotPortedYet'
+import SeveralSchemes from '#application/errors/SeveralSchemes'
+import SchemeCatalog from '#application/ports/SchemeCatalog'
 import TestRunner from '#application/ports/TestRunner'
 import XctConfigSource from '#application/ports/XctConfigSource'
 import RunnerRequest from '#application/requests/RunnerRequest'
@@ -88,10 +92,15 @@ const stopped = RunnerStopped.make({
 
 const runTests = (
   outputs: ReadonlyArray<TestAttempt | LiveProgressLost | RunnerStopped>,
-  { config = ONE_RUN, request = choice() }: { config?: object; request?: RunTestsRequest } = {},
+  {
+    config = ONE_RUN,
+    request = choice(),
+    schemes = [],
+  }: { config?: object; request?: RunTestsRequest; schemes?: ReadonlyArray<string> } = {},
 ) => {
   const published: Array<RunEvent> = []
   const handed: Array<RunnerRequest> = []
+  const listed: Array<{ directory: string; container: XcodeContainer | null }> = []
   const ran = Effect.gen(function* () {
     const useCase = yield* RunTestsUseCase
 
@@ -101,6 +110,13 @@ const runTests = (
       RunTestsUseCase.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            Layer.mock(SchemeCatalog, {
+              list: (directory, container) =>
+                Effect.sync(() => {
+                  listed.push({ directory, container })
+                  return schemes
+                }),
+            }),
             Layer.mock(XctConfigSource, {
               find: () =>
                 Effect.map(Effect.orDie(configOf(config)), decoded => ({
@@ -124,7 +140,7 @@ const runTests = (
     ),
   )
 
-  return { ran, published, handed }
+  return { ran, published, handed, listed }
 }
 
 describe(RunTestsUseCase, () => {
@@ -269,10 +285,6 @@ describe(RunTestsUseCase, () => {
       },
     },
     {
-      feature: 'finding the scheme of a run that names none',
-      config: { macs: { mac: {} }, runs: [{ name: 'other', devices: ['mac'] }] },
-    },
-    {
       feature: 'workers',
       config: {
         macs: { mac: {} },
@@ -322,5 +334,65 @@ describe(RunTestsUseCase, () => {
         [],
       ])
     }),
+  )
+
+  it.effect('asks for the schemes only of a run that names none', () =>
+    Effect.gen(function* () {
+      const { ran, listed } = runTests([stopped], { schemes: ['Other'] })
+
+      yield* ran
+
+      expect(listed).toStrictEqual([])
+    }),
+  )
+
+  it.effect.each([
+    { found: ['App'], scheme: 'App' },
+    { found: ['Core', 'Core-Package', 'Utilities'], scheme: 'Core-Package' },
+  ])(
+    'tests a run that names no scheme with $scheme of $found, where it tests',
+    ({ found, scheme }) =>
+      Effect.gen(function* () {
+        const { ran, handed, listed } = runTests([stopped], {
+          config: {
+            macs: { mac: {} },
+            runs: [{ name: 'app', project: 'App/App.xcodeproj', devices: ['mac'] }],
+          },
+          schemes: found,
+        })
+
+        yield* ran
+
+        expect([listed, handed.map(runnerRequest => runnerRequest.scheme)]).toStrictEqual([
+          [{ directory: '/work', container: { _tag: 'Project', path: '/work/App/App.xcodeproj' } }],
+          [scheme],
+        ])
+      }),
+  )
+
+  it.effect.each([
+    { found: [], refusal: new NoScheme({ run: 'core', directory: '/work/Packages/Core' }) },
+    {
+      found: ['Core', 'Utilities'],
+      refusal: new SeveralSchemes({ run: 'core', schemes: ['Core', 'Utilities'] }),
+    },
+    {
+      found: ['Core-Package', 'Utilities-Package'],
+      refusal: new SeveralSchemes({ run: 'core', schemes: ['Core-Package', 'Utilities-Package'] }),
+    },
+  ])(
+    'refuses a run that names no scheme when $found leaves no one scheme, before anything runs',
+    ({ found, refusal }) =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([stopped], {
+          config: {
+            macs: { mac: {} },
+            runs: [...ONE_RUN.runs, { name: 'core', package: 'Packages/Core', devices: ['mac'] }],
+          },
+          schemes: found,
+        })
+
+        expect([yield* Effect.flip(ran), handed]).toStrictEqual([refusal, []])
+      }),
   )
 })

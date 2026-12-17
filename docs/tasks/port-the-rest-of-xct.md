@@ -13,7 +13,6 @@ area: packages/application, apps/cli
 
 - testing on simulators (boot, settings, status bar, destination by UDID);
 - testing on physical devices;
-- finding the scheme of a run that names none (`Schemes.detect`: the one scheme, or the one `<Package>-Package` scheme);
 - workers (`Shards`: splitting the tests over clones of a simulator, or parallel testing on a Mac);
 - coverage (`-enableCodeCoverage`, the line threshold, the targets).
 
