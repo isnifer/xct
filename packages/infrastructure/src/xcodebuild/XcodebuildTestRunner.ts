@@ -11,6 +11,7 @@ import * as Match from 'effect/Match'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
+import * as SemVer from 'effect/SemVer'
 import * as Stream from 'effect/Stream'
 import explainTestRunExit from '#infrastructure/xcodebuild/explainTestRunExit'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
@@ -19,15 +20,14 @@ import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
 import XcodebuildProject from '#infrastructure/xcodebuild/XcodebuildProject'
 import BuildErrors from '#infrastructure/xcresult/BuildErrors'
 import TestResults from '#infrastructure/xcresult/TestResults'
-
-/** The first schema version of `xcresulttool get test-results` with the source location of a failure. */
-const XCRESULT_SCHEMA_VERSION = '0.3.0'
+import XcresultSchemaVersion from '#infrastructure/xcresult/XcresultSchemaVersion'
 
 /** The error a result bundle holds for a build that failed before the compiler ran, such as a missing scheme. */
 const isExitCodeOnly = (issue: Issue) =>
   issue.message.startsWith('xcodebuild encountered an error (')
 
 const decodeBuildErrors = Schema.decodeEffect(Schema.fromJsonString(BuildErrors))
+const decodeSchemaVersion = Schema.decodeEffect(XcresultSchemaVersion)
 const decodeTestResults = Schema.decodeEffect(Schema.fromJsonString(TestResults))
 
 /**
@@ -42,6 +42,9 @@ const XcodebuildTestRunner = Layer.effect(
     const fileSystem = yield* FileSystem.FileSystem
     const spawner = yield* ChildProcessSpawner
     const services = yield* Effect.context<FileSystem.FileSystem | ChildProcessSpawner>()
+    const schemaVersion = yield* spawner
+      .string(ChildProcess.make('xcrun', ['xcresulttool', 'help', 'get', 'test-results', 'tests']))
+      .pipe(Effect.flatMap(decodeSchemaVersion), Effect.map(SemVer.format), Effect.orDie)
 
     return TestRunner.of({
       run: (request, stop) =>
@@ -164,7 +167,7 @@ const XcodebuildTestRunner = Layer.effect(
                     '--path',
                     bundle,
                     '--schema-version',
-                    XCRESULT_SCHEMA_VERSION,
+                    schemaVersion,
                   ]),
                 ),
               )

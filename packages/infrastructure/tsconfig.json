@@ -15,7 +15,10 @@
           "effect/FileSystem",
           "@effect/platform-bun",
           "effect/process/ChildProcess",
-          "effect/process/ChildProcessSpawner"
+          "effect/process/ChildProcessSpawner",
+          "effect/SemVer",
+          "effect/Schema#SemVer",
+          "effect/Schema#SemVerFromString"
         ]
       }
     ]
