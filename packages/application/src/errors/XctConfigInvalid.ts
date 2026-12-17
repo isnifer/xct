@@ -6,5 +6,6 @@ export default class XctConfigInvalid extends Schema.TaggedError<
   XctConfigInvalid,
   Brand.Brand<'XctConfigInvalid'>
 >()('XctConfigInvalid', {
+  file: Schema.String,
   problems: Schema.Array(Schema.String),
 }) {}

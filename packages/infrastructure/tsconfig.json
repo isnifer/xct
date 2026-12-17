@@ -13,6 +13,7 @@
         "allowedUnstableApis": [
           "@effect/vitest",
           "effect/FileSystem",
+          "effect/Path",
           "@effect/platform-bun",
           "effect/process/ChildProcess",
           "effect/process/ChildProcessSpawner",

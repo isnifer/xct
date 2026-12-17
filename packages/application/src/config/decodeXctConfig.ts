@@ -8,11 +8,12 @@ const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1()
 const decode = Schema.decodeUnknownEffect(XctConfig, { errors: 'all', onExcessProperty: 'error' })
 
 /** A configuration as a user wrote it, refused with every problem at once, unknown keys included. */
-export default function decodeXctConfig(input: unknown) {
+export default function decodeXctConfig(input: unknown, file: string) {
   return decode(input).pipe(
     Effect.mapError(
       error =>
         new XctConfigInvalid({
+          file,
           problems: formatIssue(error.issue).issues.map(({ path, message }) => {
             const where = (path ?? [])
               .map((key, index) =>

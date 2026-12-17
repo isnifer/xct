@@ -2,8 +2,9 @@ import { describe, expect, it } from '@effect/vitest'
 import * as Effect from 'effect/Effect'
 import decodeXctConfig from './decodeXctConfig'
 
+const FILE = '/work/xct.config.ts'
 const problemsOf = (input: unknown) =>
-  decodeXctConfig(input).pipe(
+  decodeXctConfig(input, FILE).pipe(
     Effect.flip,
     Effect.map(error => error.problems),
   )
@@ -13,32 +14,35 @@ describe(decodeXctConfig, () => {
   it.effect('reads devices and runs, a run taking the defaults it leaves out', () =>
     Effect.gen(function* () {
       expect(
-        yield* decodeXctConfig({
-          macs: { mac: {} },
-          simulators: {
-            ipad: {
-              platform: 'iOS',
-              model: 'iPad Pro 11-inch (M4)',
-              os: '26.2',
-              simulator: 'Team iPad',
-              settings: { hardwareKeyboard: false, passwordAutoFill: false },
+        yield* decodeXctConfig(
+          {
+            macs: { mac: {} },
+            simulators: {
+              ipad: {
+                platform: 'iOS',
+                model: 'iPad Pro 11-inch (M4)',
+                os: '26.2',
+                simulator: 'Team iPad',
+                settings: { hardwareKeyboard: false, passwordAutoFill: false },
+              },
             },
+            physicalDevices: { 'living-room': { platform: 'tvOS', udid: '00008110-0001' } },
+            runs: [
+              { name: 'unit', package: 'Packages', devices: ['mac'] },
+              {
+                name: 'ui',
+                project: 'App.xcodeproj',
+                scheme: 'AppUITests',
+                devices: ['ipad', 'living-room'],
+                xcodebuildArgs: ['A=1'],
+                testEnvironment: { SNAPSHOT_TESTING_RECORD: 'all' },
+                retry: 2,
+                coverage: { enabled: true, lines: 80 },
+              },
+            ],
           },
-          physicalDevices: { 'living-room': { platform: 'tvOS', udid: '00008110-0001' } },
-          runs: [
-            { name: 'unit', package: 'Packages', devices: ['mac'] },
-            {
-              name: 'ui',
-              project: 'App.xcodeproj',
-              scheme: 'AppUITests',
-              devices: ['ipad', 'living-room'],
-              xcodebuildArgs: ['A=1'],
-              testEnvironment: { SNAPSHOT_TESTING_RECORD: 'all' },
-              retry: 2,
-              coverage: { enabled: true, lines: 80 },
-            },
-          ],
-        }),
+          FILE,
+        ),
       ).toStrictEqual({
         macs: { mac: {} },
         simulators: {
