@@ -11,7 +11,7 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "test": "vitest run"
+    "test": "bun --bun vitest run"
   },
   "devDependencies": {
     "@effect/tsgo": "0.78.0",
