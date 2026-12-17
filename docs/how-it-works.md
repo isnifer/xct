@@ -30,5 +30,5 @@ it exits:
 ## Known limits
 
 - A parameterized Swift Testing test counts once or once per argument, depending on the Xcode version.
-- `coverage` and the flags of the Swift xct that are not ported yet (`--bail`, `--retry`, `--repeat`, `--last-failed`,
-  `-u`, the `list`, `doctor` and `init` subcommands) are not in 0.17.
+- What xct 0.16, written in Swift, also did is not in 0.17 yet: `coverage`, `--bail`, `--retry`, `--repeat`,
+  `--last-failed`, `-u`, and the `list`, `doctor` and `init` subcommands.

@@ -7,7 +7,7 @@ import formatDuration from './formatDuration'
 import markOf from './markOf'
 
 /**
- * A run once it ends, as the Swift xct and vitest write it: a failed build and why, or the failed tests with what
+ * A run once it ends, as vitest writes it: a failed build and why, or the failed tests with what
  * failed and where, the errors no test owns and the flaky tests; then the counts and how long it took. Paths inside
  * `directory` are written relative to it.
  */

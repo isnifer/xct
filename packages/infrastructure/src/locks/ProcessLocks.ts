@@ -27,7 +27,7 @@ export default class ProcessLocks extends Context.Service<
     readonly isLeftBehind: (udid: string) => Effect.Effect<boolean>
   }
 >()('@xct/infrastructure/locks/ProcessLocks') {
-  /** `directory`: where the lock files and the marks live, `~/Library/Caches/xct` as the Swift xct keeps them. */
+  /** `directory`: where the lock files and the marks live, `~/Library/Caches/xct`. */
   static readonly layer = (directory: string) =>
     Layer.effect(
       ProcessLocks,

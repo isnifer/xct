@@ -7,6 +7,8 @@ area: packages/application, apps/cli
 
 # Port what the Swift xct does and the TypeScript one refuses
 
+The Swift xct is in the history at tag `v0.16.3`: `Sources/` and its tests in `Tests/`.
+
 ## Problem
 
 `RunTestsUseCase` refuses with `NotPortedYet`, before anything runs, a configuration that asks for coverage (`-enableCodeCoverage`, the line threshold, the targets).
