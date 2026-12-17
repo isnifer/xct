@@ -12,6 +12,7 @@
   "scripts": {
     "build": "bun build --compile src/xct.ts --outfile dist/xct",
     "build:release": "bun build --compile --target=bun-darwin-arm64 src/xct.ts --outfile dist/release/arm64/xct && bun build --compile --target=bun-darwin-x64 src/xct.ts --outfile dist/release/x86_64/xct && tar -czf dist/release/xct-darwin-arm64.tar.gz -C dist/release/arm64 xct && tar -czf dist/release/xct-darwin-x86_64.tar.gz -C dist/release/x86_64 xct",
+    "pack:npm": "bun run build:release && bun src/npm/packNpm.ts",
     "lint:effect": "bun --bun effect-tsgo diagnostics --project tsconfig.json --format pretty"
   },
   "dependencies": {
