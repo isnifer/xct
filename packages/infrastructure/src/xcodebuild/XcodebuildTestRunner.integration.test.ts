@@ -76,6 +76,7 @@ const runFixture = (
         .run(
           RunnerRequest.make({
             name: fixture,
+            folder: fixture,
             directory: `${FIXTURES}/${fixture}`,
             container,
             xcodebuildArgs,

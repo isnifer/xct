@@ -10,7 +10,7 @@
           "missingConcurrencyOption": "error",
           "promiseAllInEffect": "error"
         },
-        "allowedUnstableApis": ["@effect/vitest"]
+        "allowedUnstableApis": ["@effect/vitest", "effect/Path"]
       }
     ]
   }

@@ -53,7 +53,7 @@ const XcodebuildTestRunner = Layer.effect(
       run: (request, stop) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const artifacts = `${artifactsRoot.directory}/${request.name}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
+            const artifacts = `${artifactsRoot.directory}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
             const buildBundle = `${artifacts}/build.xcresult`
             const buildLog = `${artifacts}/build.log`
             const stream = `${artifacts}/test-stream.json`

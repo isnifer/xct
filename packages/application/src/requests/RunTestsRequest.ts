@@ -1,0 +1,19 @@
+import type * as Brand from 'effect/Brand'
+import * as Schema from 'effect/Schema'
+
+/** Test what the configuration names, as the command line chooses it. */
+export default class RunTestsRequest extends Schema.Class<
+  RunTestsRequest,
+  Brand.Brand<'RunTestsRequest'>
+>('RunTestsRequest')({
+  /** The directory xct starts in; the nearest `xct.config.ts` in it or above it is the configuration. */
+  start: Schema.NonEmptyString,
+  /** The runs to make; none means every run. */
+  runs: Schema.Array(Schema.String),
+  /** The devices to test on; none means every device of the runs but the physical ones. */
+  devices: Schema.Array(Schema.String),
+  /** Add the physical devices of the runs when no device is named. */
+  physical: Schema.Boolean,
+  /** A run that finds no tests passes instead of failing. */
+  passWithNoTests: Schema.Boolean,
+}) {}
