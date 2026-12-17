@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
-import TestResult from '@xct/domain/entities/TestResult'
-import TestFinished from '@xct/domain/events/TestFinished'
+import TestAttempted from '@xct/domain/events/TestAttempted'
+import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import TestId from '@xct/domain/value-objects/TestId'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
@@ -9,14 +9,11 @@ import * as Stream from 'effect/Stream'
 import RunEvents from './RunEvents'
 
 const finished = (identifier: string) =>
-  TestFinished.make({
-    result: TestResult.make({
+  TestAttempted.make({
+    attempt: TestAttempt.make({
       id: TestId.fromIdentifier('SampleTests', identifier),
       status: 'passed',
       duration: Duration.millis(5),
-      issues: [],
-      failedAttempts: 0,
-      attachments: [],
     }),
   })
 

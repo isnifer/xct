@@ -3,41 +3,44 @@ import type * as Duration from 'effect/Duration'
 import * as Equal from 'effect/Equal'
 import * as Schema from 'effect/Schema'
 import RunFinished from '#domain/events/RunFinished'
-import TestFinished from '#domain/events/TestFinished'
+import TestAttempted from '#domain/events/TestAttempted'
 import type Issue from '#domain/value-objects/Issue'
 import type RunEnding from '#domain/value-objects/RunEnding'
+import TestAttempt from '#domain/value-objects/TestAttempt'
 import RunReport from './RunReport'
-import TestResult from './TestResult'
+import type TestResult from './TestResult'
 
-/** A run of a scheme on one device while it goes: the tests that finished so far. */
+/** A run of a scheme on one device while it goes: the last attempt of each test that finished one so far. */
 export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
   name: Schema.NonEmptyString,
   scheme: Schema.NonEmptyString,
   destination: Schema.NonEmptyString,
   passesWithNoTests: Schema.Boolean,
   iteration: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
-  tests: Schema.Array(TestResult),
+  attempts: Schema.Array(TestAttempt),
 }) {
-  /** A retried test keeps its place and its last attempt. */
-  recordTest(result: TestResult): {
+  /** A test attempted again keeps its place and its last attempt, so it counts once. */
+  recordAttempt(attempt: TestAttempt): {
     readonly run: Run
-    readonly events: ReadonlyArray<TestFinished>
+    readonly events: ReadonlyArray<TestAttempted>
   } {
-    const retried = this.tests.some(test => Equal.equals(test.id, result.id))
-    const tests = retried
-      ? this.tests.map(test => (Equal.equals(test.id, result.id) ? result : test))
-      : [...this.tests, result]
+    const again = this.attempts.some(earlier => Equal.equals(earlier.id, attempt.id))
+    const attempts = again
+      ? this.attempts.map(earlier => (Equal.equals(earlier.id, attempt.id) ? attempt : earlier))
+      : [...this.attempts, attempt]
 
     return {
-      run: Run.make({ ...this, tests }),
-      events: [TestFinished.make({ result })],
+      run: Run.make({ ...this, attempts }),
+      events: [TestAttempted.make({ attempt })],
     }
   }
 
+  /** The finished run knows each test's result, issues included, which its attempts do not tell. */
   finish(end: {
     readonly ending: RunEnding
     readonly buildDuration: Duration.Duration
     readonly testDuration: Duration.Duration
+    readonly tests: ReadonlyArray<TestResult>
     readonly errors: ReadonlyArray<Issue>
   }): { readonly report: RunReport; readonly events: ReadonlyArray<RunFinished> } {
     const report = RunReport.make({
@@ -46,7 +49,6 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
       destination: this.destination,
       passesWithNoTests: this.passesWithNoTests,
       iteration: this.iteration,
-      tests: this.tests,
       ...end,
     })
 

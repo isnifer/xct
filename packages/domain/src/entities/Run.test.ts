@@ -1,25 +1,19 @@
 import { describe, expect, it } from '@effect/vitest'
 import * as Duration from 'effect/Duration'
 import RunFinished from '#domain/events/RunFinished'
-import TestFinished from '#domain/events/TestFinished'
+import TestAttempted from '#domain/events/TestAttempted'
 import Issue from '#domain/value-objects/Issue'
+import TestAttempt from '#domain/value-objects/TestAttempt'
 import TestId from '#domain/value-objects/TestId'
 import Run from './Run'
 import RunReport from './RunReport'
 import TestResult from './TestResult'
 
-const issue = Issue.make({
-  message: 'XCTAssertEqual failed: ("3") is not equal to ("4")',
-  location: null,
-})
 const attempt = (identifier: string, status: 'passed' | 'failed') =>
-  TestResult.make({
+  TestAttempt.make({
     id: TestId.fromIdentifier('SampleTests', identifier),
     status,
     duration: Duration.millis(5),
-    issues: status === 'failed' ? [issue] : [],
-    failedAttempts: 0,
-    attachments: [],
   })
 const started = Run.make({
   name: 'unit · iphone',
@@ -27,56 +21,68 @@ const started = Run.make({
   destination: 'iPhone 18 Pro, iOS 27.3',
   passesWithNoTests: false,
   iteration: null,
-  tests: [],
+  attempts: [],
 })
 const adds = attempt('ArithmeticTests/testAdds()', 'passed')
 const subtractsFails = attempt('ArithmeticTests/testSubtracts()', 'failed')
 const subtractsPasses = attempt('ArithmeticTests/testSubtracts()', 'passed')
 
 describe(Run, () => {
-  it('records a finished test and tells that it finished', () => {
-    const { run, events } = started.recordTest(adds)
+  it('records a finished attempt and tells that it finished', () => {
+    const { run, events } = started.recordAttempt(adds)
 
-    expect(run.tests).toStrictEqual([adds])
-    expect(events).toStrictEqual([TestFinished.make({ result: adds })])
+    expect(run.attempts).toStrictEqual([adds])
+    expect(events).toStrictEqual([TestAttempted.make({ attempt: adds })])
   })
 
-  it('keeps the last attempt of a retried test in its place, so it counts once', () => {
+  it('keeps the last attempt of a test attempted again in its place, so it counts once', () => {
     const { run, events } = started
-      .recordTest(subtractsFails)
-      .run.recordTest(adds)
-      .run.recordTest(subtractsPasses)
+      .recordAttempt(subtractsFails)
+      .run.recordAttempt(adds)
+      .run.recordAttempt(subtractsPasses)
 
-    expect(run.tests).toStrictEqual([subtractsPasses, adds])
-    expect(events).toStrictEqual([TestFinished.make({ result: subtractsPasses })])
+    expect(run.attempts).toStrictEqual([subtractsPasses, adds])
+    expect(events).toStrictEqual([TestAttempted.make({ attempt: subtractsPasses })])
   })
 
   it('leaves the run it was called on as it was', () => {
-    started.recordTest(adds)
+    started.recordAttempt(adds)
 
-    expect(started.tests).toStrictEqual([])
+    expect(started.attempts).toStrictEqual([])
   })
 
-  it('finishes into a report of everything it recorded and tells that it finished', () => {
-    const { report, events } = started.recordTest(subtractsFails).run.finish({
+  it('finishes into a report of the results the finished run gives, not of its attempts', () => {
+    const failed = TestResult.make({
+      id: TestId.fromIdentifier('SampleTests', 'ArithmeticTests/testSubtracts()'),
+      status: 'failed',
+      duration: Duration.millis(5),
+      issues: [
+        Issue.make({
+          message: 'XCTAssertEqual failed: ("3") is not equal to ("4")',
+          location: null,
+        }),
+      ],
+      failedAttempts: 0,
+      attachments: [],
+    })
+    const end = {
       ending: 'tested',
       buildDuration: Duration.seconds(20),
       testDuration: Duration.seconds(3),
+      tests: [failed],
       errors: [],
-    })
+    } as const
+
+    const { report, events } = started.recordAttempt(subtractsPasses).run.finish(end)
 
     expect(report).toStrictEqual(
       RunReport.make({
         name: 'unit · iphone',
         scheme: 'Sample',
         destination: 'iPhone 18 Pro, iOS 27.3',
-        ending: 'tested',
-        buildDuration: Duration.seconds(20),
-        testDuration: Duration.seconds(3),
-        tests: [subtractsFails],
-        errors: [],
         passesWithNoTests: false,
         iteration: null,
+        ...end,
       }),
     )
     expect(events).toStrictEqual([RunFinished.make({ report })])

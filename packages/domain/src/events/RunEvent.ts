@@ -1,8 +1,8 @@
 import * as Schema from 'effect/Schema'
 import RunFinished from './RunFinished'
-import TestFinished from './TestFinished'
+import TestAttempted from './TestAttempted'
 
-const RunEvent = Schema.Union([TestFinished, RunFinished]).annotate({ identifier: 'RunEvent' })
+const RunEvent = Schema.Union([TestAttempted, RunFinished]).annotate({ identifier: 'RunEvent' })
 type RunEvent = typeof RunEvent.Type
 
 export default RunEvent

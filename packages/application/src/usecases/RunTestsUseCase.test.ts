@@ -3,8 +3,9 @@ import RunReport from '@xct/domain/entities/RunReport'
 import TestResult from '@xct/domain/entities/TestResult'
 import type RunEvent from '@xct/domain/events/RunEvent'
 import RunFinished from '@xct/domain/events/RunFinished'
-import TestFinished from '@xct/domain/events/TestFinished'
+import TestAttempted from '@xct/domain/events/TestAttempted'
 import Issue from '@xct/domain/value-objects/Issue'
+import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import TestId from '@xct/domain/value-objects/TestId'
 import * as Cause from 'effect/Cause'
 import * as Duration from 'effect/Duration'
@@ -15,22 +16,14 @@ import * as Stream from 'effect/Stream'
 import TestRunner from '#application/ports/TestRunner'
 import RunTestsRequest from '#application/requests/RunTestsRequest'
 import RunnerStopped from '#application/responses/RunnerStopped'
-import TestAttempted from '#application/responses/TestAttempted'
 import RunEvents from '#application/services/RunEvents'
 import RunTestsUseCase from './RunTestsUseCase'
 
-const issue = Issue.make({
-  message: 'XCTAssertEqual failed: ("3") is not equal to ("4")',
-  location: null,
-})
 const attempt = (identifier: string, status: 'passed' | 'failed') =>
-  TestResult.make({
+  TestAttempt.make({
     id: TestId.fromIdentifier('SampleTests', identifier),
     status,
     duration: Duration.millis(5),
-    issues: status === 'failed' ? [issue] : [],
-    failedAttempts: 0,
-    attachments: [],
   })
 const request = RunTestsRequest.make({
   name: 'unit · iphone',
@@ -42,14 +35,35 @@ const request = RunTestsRequest.make({
 const adds = attempt('ArithmeticTests/testAdds()', 'passed')
 const subtractsFails = attempt('ArithmeticTests/testSubtracts()', 'failed')
 const subtractsPasses = attempt('ArithmeticTests/testSubtracts()', 'passed')
+const results = [
+  TestResult.make({
+    id: subtractsPasses.id,
+    status: 'passed',
+    duration: Duration.millis(5),
+    issues: [
+      Issue.make({ message: 'XCTAssertEqual failed: ("3") is not equal to ("4")', location: null }),
+    ],
+    failedAttempts: 1,
+    attachments: [],
+  }),
+  TestResult.make({
+    id: adds.id,
+    status: 'passed',
+    duration: Duration.millis(5),
+    issues: [],
+    failedAttempts: 0,
+    attachments: [],
+  }),
+]
 const stopped = RunnerStopped.make({
   ending: 'tested',
   buildDuration: Duration.seconds(20),
   testDuration: Duration.seconds(3),
+  tests: results,
   errors: [],
 })
 
-const runTests = (outputs: ReadonlyArray<TestAttempted | RunnerStopped>) => {
+const runTests = (outputs: ReadonlyArray<TestAttempt | RunnerStopped>) => {
   const published: Array<RunEvent> = []
   const ran = Effect.gen(function* () {
     const useCase = yield* RunTestsUseCase
@@ -75,25 +89,18 @@ const runTests = (outputs: ReadonlyArray<TestAttempted | RunnerStopped>) => {
 
 describe(RunTestsUseCase, () => {
   it.effect(
-    'tells each attempt as it finishes, then the report, where a retried test counts once',
+    'tells each attempt as it finishes, then the report of the results the runner gives at its end',
     () =>
       Effect.gen(function* () {
-        const { ran, published } = runTests([
-          TestAttempted.make({ result: subtractsFails }),
-          TestAttempted.make({ result: adds }),
-          TestAttempted.make({ result: subtractsPasses }),
-          stopped,
-        ])
+        const { ran, published } = runTests([subtractsFails, adds, subtractsPasses, stopped])
 
         const report = yield* ran
 
-        expect(report).toStrictEqual(
-          RunReport.make({ ...request, ...stopped, tests: [subtractsPasses, adds] }),
-        )
+        expect(report).toStrictEqual(RunReport.make({ ...request, ...stopped }))
         expect(published).toStrictEqual([
-          TestFinished.make({ result: subtractsFails }),
-          TestFinished.make({ result: adds }),
-          TestFinished.make({ result: subtractsPasses }),
+          TestAttempted.make({ attempt: subtractsFails }),
+          TestAttempted.make({ attempt: adds }),
+          TestAttempted.make({ attempt: subtractsPasses }),
           RunFinished.make({ report }),
         ])
       }),
@@ -101,12 +108,12 @@ describe(RunTestsUseCase, () => {
 
   it.effect.each([
     {
-      outputs: [TestAttempted.make({ result: adds })],
+      outputs: [adds],
       defect: 'the test runner ended without saying how it stopped',
     },
     {
-      outputs: [stopped, TestAttempted.make({ result: adds })],
-      defect: 'the test runner went on after it stopped: TestAttempted',
+      outputs: [stopped, adds],
+      defect: 'the test runner went on after it stopped: TestAttempt',
     },
   ])('dies when $defect', ({ outputs, defect }) =>
     Effect.gen(function* () {

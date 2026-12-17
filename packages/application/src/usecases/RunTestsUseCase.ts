@@ -23,20 +23,21 @@ export default class RunTestsUseCase extends Context.Service<
         execute: Effect.fn('RunTestsUseCase.execute')(function* (request: RunTestsRequest) {
           const ended = yield* Stream.runFoldEffect(
             runner.run(request),
-            (): Run | RunReport => Run.make({ ...request, tests: [] }),
+            (): Run | RunReport => Run.make({ ...request, attempts: [] }),
             (state, output) =>
               state instanceof RunReport
                 ? Effect.die(`the test runner went on after it stopped: ${output._tag}`)
                 : Match.valueTags(output, {
-                    TestAttempted: ({ result }) => {
-                      const { run, events: recorded } = state.recordTest(result)
+                    TestAttempt: attempt => {
+                      const { run, events: recorded } = state.recordAttempt(attempt)
                       return Effect.as(events.publishAll(recorded), run)
                     },
-                    RunnerStopped: ({ ending, buildDuration, testDuration, errors }) => {
+                    RunnerStopped: ({ ending, buildDuration, testDuration, tests, errors }) => {
                       const { report, events: recorded } = state.finish({
                         ending,
                         buildDuration,
                         testDuration,
+                        tests,
                         errors,
                       })
                       return Effect.as(events.publishAll(recorded), report)
