@@ -1,6 +1,6 @@
 {
   "name": "@isnifer/xct",
-  "version": "0.0.0",
+  "version": "0.17.0-rc.1",
   "description": "Run XCTest and Swift Testing tests of Apple platform projects, like vitest.",
   "type": "module",
   "imports": {
@@ -11,6 +11,7 @@
   },
   "scripts": {
     "build": "bun build --compile src/xct.ts --outfile dist/xct",
+    "build:release": "bun build --compile --target=bun-darwin-arm64 src/xct.ts --outfile dist/release/arm64/xct && bun build --compile --target=bun-darwin-x64 src/xct.ts --outfile dist/release/x86_64/xct && tar -czf dist/release/xct-darwin-arm64.tar.gz -C dist/release/arm64 xct && tar -czf dist/release/xct-darwin-x86_64.tar.gz -C dist/release/x86_64 xct",
     "lint:effect": "effect-tsgo diagnostics --project tsconfig.json --format pretty"
   },
   "dependencies": {
