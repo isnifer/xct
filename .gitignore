@@ -2,3 +2,6 @@
 .swiftpm/
 Fixtures/*/.build/
 Fixtures/*/.swiftpm/
+
+node_modules/
+*.tsbuildinfo
