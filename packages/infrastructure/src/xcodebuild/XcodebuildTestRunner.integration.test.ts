@@ -32,6 +32,7 @@ const runFixture = (
     leftByAnEarlierRun = [],
     blockAttachments = false,
     container = null,
+    xcodebuildArgs = [],
   }: {
     testEnvironment?: Record<string, string>
     rerun?: RunTestsRequest['rerun']
@@ -40,6 +41,7 @@ const runFixture = (
     leftByAnEarlierRun?: ReadonlyArray<string>
     blockAttachments?: boolean
     container?: RunTestsRequest['container']
+    xcodebuildArgs?: ReadonlyArray<string>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -76,6 +78,7 @@ const runFixture = (
             name: fixture,
             directory: `${FIXTURES}/${fixture}`,
             container,
+            xcodebuildArgs,
             scheme,
             destination: 'platform=macOS',
             passesWithNoTests: false,
@@ -399,6 +402,21 @@ layer(BunServices.layer, { excludeTestServices: true })(
 
           expect(stopped.errors.map(issue => issue.message)).toStrictEqual([
             'The workspace named "App" does not contain a scheme named "Nope". The "-list" option can be used to find the names of the schemes in the workspace.',
+          ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'passes the arguments a run gives xcodebuild',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', {
+            xcodebuildArgs: ['-only-testing:SampleTests/ArithmeticTests/testAdds()'],
+          })
+
+          expect(stopped.tests.map(test => test.id.toString())).toStrictEqual([
+            'SampleTests/ArithmeticTests/testAdds()',
           ])
         }),
       BUILD_AND_TEST_TIMEOUT,

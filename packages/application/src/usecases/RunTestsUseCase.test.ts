@@ -34,6 +34,7 @@ const request = RunTestsRequest.make({
   destination: 'iPhone 18 Pro, iOS 27.3',
   passesWithNoTests: false,
   iteration: null,
+  xcodebuildArgs: [],
   testEnvironment: {},
   rerun: null,
 })

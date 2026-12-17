@@ -22,6 +22,8 @@ export default class RunTestsRequest extends Schema.Class<
   destination: Schema.NonEmptyString,
   passesWithNoTests: Schema.Boolean,
   iteration: Schema.NullOr(Count),
+  /** Arguments xcodebuild takes as they are, when it builds and when it tests. */
+  xcodebuildArgs: Schema.Array(Schema.String),
   /** Variables the tests read from their environment. */
   testEnvironment: Schema.Record(Schema.String, Schema.String),
   /** Run a test again until it passes, or until it fails; xcodebuild refuses both at once. */

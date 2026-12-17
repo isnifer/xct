@@ -73,6 +73,7 @@ const XcodebuildTestRunner = Layer.effect(
               request.destination,
               '-derivedDataPath',
               `${artifactsRoot.directory}/DerivedData`,
+              ...request.xcodebuildArgs,
             ]
             yield* fileSystem.remove(artifacts, { recursive: true, force: true })
             yield* fileSystem.makeDirectory(artifacts, { recursive: true })
