@@ -18,6 +18,8 @@ import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
 import XcodebuildProject from '#infrastructure/xcodebuild/XcodebuildProject'
+import attachExportedFiles from '#infrastructure/xcresult/attachExportedFiles'
+import AttachmentsManifest from '#infrastructure/xcresult/AttachmentsManifest'
 import BuildErrors from '#infrastructure/xcresult/BuildErrors'
 import TestResults from '#infrastructure/xcresult/TestResults'
 import XcresultSchemaVersion from '#infrastructure/xcresult/XcresultSchemaVersion'
@@ -28,6 +30,7 @@ const isExitCodeOnly = (issue: Issue) =>
 
 const decodeBuildErrors = Schema.decodeEffect(Schema.fromJsonString(BuildErrors))
 const decodeSchemaVersion = Schema.decodeEffect(XcresultSchemaVersion)
+const decodeAttachmentsManifest = Schema.decodeEffect(Schema.fromJsonString(AttachmentsManifest))
 const decodeTestResults = Schema.decodeEffect(Schema.fromJsonString(TestResults))
 
 /**
@@ -56,6 +59,7 @@ const XcodebuildTestRunner = Layer.effect(
             const stream = `${artifacts}/test-stream.json`
             const bundle = `${artifacts}/test.xcresult`
             const testLog = `${artifacts}/test.log`
+            const attachments = `${artifacts}/attachments`
             const target = [
               '-scheme',
               request.scheme,
@@ -64,9 +68,8 @@ const XcodebuildTestRunner = Layer.effect(
               '-derivedDataPath',
               `${project.artifacts}/DerivedData`,
             ]
+            yield* fileSystem.remove(artifacts, { recursive: true, force: true })
             yield* fileSystem.makeDirectory(artifacts, { recursive: true })
-            yield* fileSystem.remove(buildBundle, { recursive: true, force: true })
-            yield* fileSystem.remove(bundle, { recursive: true, force: true })
             yield* fileSystem.writeFileString(stream, '')
             const stopRequested = yield* Deferred.make<void>()
             yield* stop.pipe(
@@ -171,7 +174,7 @@ const XcodebuildTestRunner = Layer.effect(
             const stopped = Effect.gen(function* () {
               const [testDuration, testStatus] = yield* Fiber.join(exit)
               yield* Fiber.interrupt(interruptingTests)
-              const tests = yield* decodeTestResults(
+              const results = yield* decodeTestResults(
                 yield* spawner.string(
                   ChildProcess.make('xcrun', [
                     'xcresulttool',
@@ -185,6 +188,29 @@ const XcodebuildTestRunner = Layer.effect(
                   ]),
                 ),
               )
+
+              const tests = results.some(test => test.status === 'failed')
+                ? attachExportedFiles(
+                    results,
+                    yield* spawner
+                      .string(
+                        ChildProcess.make('xcrun', [
+                          'xcresulttool',
+                          'export',
+                          'attachments',
+                          '--path',
+                          bundle,
+                          '--output-path',
+                          attachments,
+                        ]),
+                      )
+                      .pipe(
+                        Effect.andThen(fileSystem.readFileString(`${attachments}/manifest.json`)),
+                        Effect.flatMap(decodeAttachmentsManifest),
+                      ),
+                    attachments,
+                  )
+                : results
 
               return RunnerStopped.make({
                 ending: (yield* Deferred.isDone(stopRequested)) ? 'interrupted' : 'tested',

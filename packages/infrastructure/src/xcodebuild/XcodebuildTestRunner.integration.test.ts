@@ -29,16 +29,29 @@ const runFixture = (
     rerun = null,
     iteration = null,
     stop = 'never',
+    leftByAnEarlierRun = [],
   }: {
     testEnvironment?: Record<string, string>
     rerun?: RunTestsRequest['rerun']
     iteration?: number | null
     stop?: Stop
+    leftByAnEarlierRun?: ReadonlyArray<string>
   } = {},
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
     const artifacts = yield* fileSystem.makeTempDirectoryScoped()
+    yield* Effect.forEach(
+      leftByAnEarlierRun,
+      file =>
+        Effect.andThen(
+          fileSystem.makeDirectory(`${artifacts}/${file.slice(0, file.lastIndexOf('/'))}`, {
+            recursive: true,
+          }),
+          fileSystem.writeFileString(`${artifacts}/${file}`, ''),
+        ),
+      { concurrency: 'unbounded' },
+    )
     const runner = yield* TestRunner.pipe(
       Effect.provide(
         XcodebuildTestRunner.pipe(
@@ -284,6 +297,46 @@ layer(BunServices.layer, { excludeTestServices: true })(
             ).length,
             yield* fileSystem.exists(`${artifacts}/Sample-iteration-2/test.xcresult`),
           ]).toStrictEqual(['tested', 3, true])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'keeps what a failed test attached in the folder of its run',
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem
+          const { stopped, artifacts } = yield* runFixture('Sample', 'Sample', {
+            testEnvironment: { SAMPLE_FAIL: '1' },
+          })
+          const files =
+            stopped.tests.find(
+              test => test.id.toString() === 'SampleTests/ArithmeticTests/testFailsOnPurpose()',
+            )?.attachments ?? []
+
+          expect([
+            files.map(file => file.startsWith(`${artifacts}/Sample/attachments/`)),
+            yield* Effect.forEach(files, file => fileSystem.readFileString(file), {
+              concurrency: 'unbounded',
+            }),
+          ]).toStrictEqual([[true], ['two and two']])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'starts each run in its folder emptied of what an earlier run left there',
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem
+          const { artifacts } = yield* runFixture('Sample', 'Sample', {
+            leftByAnEarlierRun: ['Sample/attachments/earlier.png', 'Sample/earlier.log'],
+          })
+
+          expect([
+            yield* fileSystem.exists(`${artifacts}/Sample/attachments/earlier.png`),
+            yield* fileSystem.exists(`${artifacts}/Sample/earlier.log`),
+          ]).toStrictEqual([false, false])
         }),
       BUILD_AND_TEST_TIMEOUT,
     )
