@@ -39,6 +39,7 @@ const runFixture = (
     xcodebuildArgs = [],
     filters = [],
     workers = 1,
+    updateSnapshots = false,
   }: {
     testEnvironment?: Record<string, string>
     rerun?: RunnerRequest['rerun']
@@ -50,6 +51,7 @@ const runFixture = (
     xcodebuildArgs?: ReadonlyArray<string>
     filters?: ReadonlyArray<string>
     workers?: number
+    updateSnapshots?: boolean
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -106,6 +108,7 @@ const runFixture = (
               ),
             ],
             filters,
+            updateSnapshots,
             passesWithNoTests: false,
             iteration,
             testEnvironment,
@@ -428,6 +431,22 @@ layer(BunServices.layer, { excludeTestServices: true })(
           expect(stopped.errors.map(issue => issue.message)).toStrictEqual([
             'The workspace named "App" does not contain a scheme named "Nope". The "-list" option can be used to find the names of the schemes in the workspace.',
           ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'tells swift-snapshot-testing to rewrite the references that no longer match when asked to update snapshots',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', {
+            updateSnapshots: true,
+            xcodebuildArgs: ['-only-testing:SampleTests/ArithmeticTests/testFailsOnPurpose()'],
+          })
+
+          expect(
+            stopped.tests.flatMap(test => test.issues.map(issue => issue.message)),
+          ).toStrictEqual([expect.stringContaining('snapshots record')])
         }),
       BUILD_AND_TEST_TIMEOUT,
     )

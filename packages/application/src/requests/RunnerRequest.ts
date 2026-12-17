@@ -26,6 +26,8 @@ export default class RunnerRequest extends Schema.Class<
   /** Only the tests whose `Target/Suite/test()` contains one of these; none means every test. */
   filters: Schema.Array(Schema.String),
   passesWithNoTests: Schema.Boolean,
+  /** Snapshot tests rewrite the references they no longer match. */
+  updateSnapshots: Schema.Boolean,
   iteration: Schema.NullOr(Count),
   /** Arguments xcodebuild takes as they are, when it builds and when it tests. */
   xcodebuildArgs: Schema.Array(Schema.String),

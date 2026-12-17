@@ -14,7 +14,8 @@ area: packages/application, apps/cli
 The command line, `apps/cli/src/xct.ts`, has the filters, the arguments after `--` for xcodebuild, `--run`, `--device`, `--physical` and `--pass-with-no-tests`, `--reporter default|verbose`, a line per suite with its failed and slow tests, and the counts so far on a long run. It does not yet have:
 
 - `--bail`, `--retry`, `--repeat`, `--iterations`, `--last-failed`, `--update`, `--coverage`;
-- the subcommands `watch`, `list`, `sim`, `doctor` and `init`.
+- the snapshots swift-snapshot-testing writes: a test that records one counts as passed, and the Snapshots line;
+- the subcommands `list`, `sim`, `doctor` and `init`, and Rex panes in `watch`.
 
 ## Acceptance criteria
 

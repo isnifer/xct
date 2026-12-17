@@ -47,6 +47,7 @@ const choice = (runs: ReadonlyArray<string> = []) =>
     devices: [],
     physical: false,
     passWithNoTests: false,
+    updateSnapshots: false,
     filters: [],
     xcodebuildArgs: [],
   })
@@ -61,6 +62,7 @@ const unitOnMac = RunnerRequest.make({
   destinations: [THIS_MAC],
   filters: [],
   passesWithNoTests: false,
+  updateSnapshots: false,
   iteration: null,
   xcodebuildArgs: [],
   testEnvironment: {},
@@ -277,6 +279,7 @@ describe(RunTestsUseCase, () => {
             devices: [],
             physical: false,
             passWithNoTests: true,
+            updateSnapshots: false,
             filters: [],
             xcodebuildArgs: [],
           }),
@@ -459,7 +462,7 @@ describe(RunTestsUseCase, () => {
   )
 
   it.effect(
-    'hands the runner the filters, the arguments of the command line after those of the run, and the slow-test threshold',
+    'hands the runner the filters, the arguments of the command line after those of the run, the snapshot update and the slow-test threshold',
     () =>
       Effect.gen(function* () {
         const { ran, handed } = runTests([stopped], {
@@ -479,6 +482,7 @@ describe(RunTestsUseCase, () => {
             ...choice(),
             filters: ['ArithmeticTests/'],
             xcodebuildArgs: ['-quiet'],
+            updateSnapshots: true,
           }),
         })
 
@@ -490,6 +494,7 @@ describe(RunTestsUseCase, () => {
               ...unitOnMac,
               filters: ['ArithmeticTests/'],
               xcodebuildArgs: ['-skipMacroValidation', '-quiet'],
+              updateSnapshots: true,
             }),
           ],
           Duration.millis(1000),

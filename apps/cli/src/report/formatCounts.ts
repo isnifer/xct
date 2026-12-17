@@ -1,7 +1,7 @@
 import { styleText } from 'node:util'
 import type TestResult from '@xct/domain/entities/TestResult'
 
-/** The counts of tests as vitest writes them: `1 failed | 8 passed | 1 flaky | 2 skipped (11)`. */
+/** The counts of tests as vitest writes them, the zero ones left out: `1 failed | 8 passed | 1 flaky | 2 skipped (11)`. */
 export default function formatCounts(tests: ReadonlyArray<TestResult>): string {
   const count = (status: TestResult['status']) =>
     tests.filter(test => test.status === status).length
@@ -9,7 +9,9 @@ export default function formatCounts(tests: ReadonlyArray<TestResult>): string {
 
   return `${[
     ...(count('failed') > 0 ? [styleText('red', `${count('failed')} failed`)] : []),
-    styleText('green', `${count('passed')} passed`),
+    ...(count('passed') > 0 || tests.length === 0
+      ? [styleText('green', `${count('passed')} passed`)]
+      : []),
     ...(flaky > 0 ? [styleText('yellow', `${flaky} flaky`)] : []),
     ...(count('expectedFailure') > 0
       ? [styleText('yellow', `${count('expectedFailure')} expected fail`)]

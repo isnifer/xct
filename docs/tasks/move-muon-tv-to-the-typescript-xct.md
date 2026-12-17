@@ -16,9 +16,8 @@ area: apps/cli, packages
 
 ## Steps
 
-1. `xct watch`: run again on every file change, with the keys a, f, u and q.
-2. Releases with the binary for arm64 and x86_64 (`ship-the-binary.md`); muon-tv's `mise.toml` takes `github:isnifer/xct`.
-3. muon-tv: `xct.config.ts` instead of `xct.config.json`, its `AGENTS.md` names it, and every `mise run test:*` task counts the same tests as the Swift xct on the same commit. Physical devices are first tested here, on muon-tv's Apple TV, by its owner.
+1. Releases with the binary for arm64 and x86_64 (`ship-the-binary.md`); muon-tv's `mise.toml` takes `github:isnifer/xct`.
+2. muon-tv: `xct.config.ts` instead of `xct.config.json`, its `AGENTS.md` names it, and every `mise run test:*` task counts the same tests as the Swift xct on the same commit. Physical devices are first tested here, on muon-tv's Apple TV, by its owner.
 
 ## Acceptance criteria
 

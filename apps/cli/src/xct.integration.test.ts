@@ -69,6 +69,50 @@ const pressCtrlCAfterTheFirstTest = (times: number) =>
     }
   }).pipe(Effect.provide(BunServices.layer))
 
+const WAITING = 'waiting for file changes'
+const startWatch = (...args: ReadonlyArray<string>) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const watching = Bun.spawn([`${import.meta.dirname}/../dist/xct`, 'watch', ...args], {
+        cwd: SAMPLE,
+        stdin: 'pipe',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const output = { stdout: '', stderr: '' }
+      const collect = async (stream: ReadableStream<Uint8Array>, into: 'stdout' | 'stderr') => {
+        const decoder = new TextDecoder()
+        for await (const chunk of stream) {
+          output[into] += decoder.decode(chunk, { stream: true })
+        }
+      }
+      void collect(watching.stdout, 'stdout')
+      void collect(watching.stderr, 'stderr')
+      return { watching, output }
+    }),
+    ({ watching }) => Effect.sync(() => watching.kill('SIGKILL')),
+  ).pipe(
+    Effect.map(({ watching, output }) => ({
+      waitedFor: (times: number) =>
+        Effect.promise(async () => {
+          while (output.stderr.split(WAITING).length - 1 < times) {
+            await Bun.sleep(100)
+          }
+        }),
+      press: (key: string) =>
+        Effect.promise(async () => {
+          await watching.stdin.write(key)
+          await watching.stdin.flush()
+        }),
+      exited: Effect.promise(() => watching.exited),
+      output,
+    })),
+  )
+const testsLines = (stdout: string) =>
+  stripVTControlCharacters(stdout)
+    .split('\n')
+    .filter(line => line.startsWith(' Tests'))
+
 describe('xct', () => {
   it.effect.skipIf(isOff)(
     'tests the chosen run, writes each failed test with where it failed, and exits with 1',
@@ -206,6 +250,62 @@ describe('xct', () => {
           Duration.isLessThan(took, Duration.seconds(5)),
         ]).toStrictEqual([130, false, true])
       }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'watch runs the tests, again on a, only the failed ones on f, and quits with 0 on q',
+    () =>
+      Effect.gen(function* () {
+        const watch = yield* startWatch('--run', 'failing')
+        yield* watch.waitedFor(1)
+        yield* watch.press('a')
+        yield* watch.waitedFor(2)
+        yield* watch.press('f')
+        yield* watch.waitedFor(3)
+        yield* watch.press('q')
+
+        expect([yield* watch.exited, testsLines(watch.output.stdout)]).toStrictEqual([
+          0,
+          [
+            ' Tests     2 failed | 6 passed | 2 skipped (10)',
+            ' Tests     2 failed | 6 passed | 2 skipped (10)',
+            ' Tests     2 failed (2)',
+          ],
+        ])
+      }).pipe(Effect.scoped),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'watch runs the tests again when a file of the project changes, and not for its build output',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const watch = yield* startWatch('--run', 'sample', 'ArithmeticTests/testAdds')
+        yield* watch.waitedFor(1)
+        yield* fileSystem.makeDirectory(`${SAMPLE}/.build`, { recursive: true })
+        yield* fileSystem.writeFileString(`${SAMPLE}/.build/xct-watch-ignored.txt`, '')
+        yield* fileSystem.writeFileString(`${SAMPLE}/xct-watch-changed.txt`, '')
+        yield* watch.waitedFor(2)
+        yield* watch.press('q')
+
+        expect([yield* watch.exited, testsLines(watch.output.stdout)]).toStrictEqual([
+          0,
+          [' Tests     1 passed (1)', ' Tests     1 passed (1)'],
+        ])
+      }).pipe(
+        Effect.ensuring(
+          Effect.promise(() =>
+            Promise.all([
+              Bun.file(`${SAMPLE}/xct-watch-changed.txt`).delete(),
+              Bun.file(`${SAMPLE}/.build/xct-watch-ignored.txt`).delete(),
+            ]),
+          ),
+        ),
+        Effect.scoped,
+        Effect.provide(BunServices.layer),
+      ),
     BUILD_AND_TEST_TIMEOUT,
   )
 

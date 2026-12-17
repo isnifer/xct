@@ -5,6 +5,7 @@ final class ArithmeticTests: XCTestCase {
   func testAdds() { XCTAssertEqual(Sample.add(2, 2), 4) }
   func testFailsOnPurpose() {
     if ProcessInfo.processInfo.environment["SAMPLE_FAIL"] != nil { XCTAssertEqual(Sample.add(2, 2), 5, "two and two"); add(XCTAttachment(string: "two and two")) }
+    XCTAssertNil(ProcessInfo.processInfo.environment["SNAPSHOT_TESTING_RECORD"], "snapshots record")
   }
   func testSkips() throws { throw XCTSkip("not on this machine") }
   func testTakesTime() {

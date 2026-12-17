@@ -16,6 +16,8 @@ export default class RunTestsRequest extends Schema.Class<
   physical: Schema.Boolean,
   /** A run that finds no tests passes instead of failing. */
   passWithNoTests: Schema.Boolean,
+  /** Snapshot tests rewrite the references they no longer match. */
+  updateSnapshots: Schema.Boolean,
   /** Only the tests whose `Target/Suite/test()` contains one of these; none means every test. */
   filters: Schema.Array(Schema.String),
   /** Arguments for xcodebuild after the run's own. */

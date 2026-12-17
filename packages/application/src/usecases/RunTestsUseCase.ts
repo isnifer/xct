@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
 import * as Path from 'effect/Path'
+import type * as Scope from 'effect/Scope'
 import * as Stream from 'effect/Stream'
 import chooseSteps from '#application/config/chooseSteps'
 import type { Device } from '#application/config/chooseSteps'
@@ -35,8 +36,8 @@ import RunEvents from '#application/services/RunEvents'
 /**
  * Tests what the configuration names, as the request chooses it. Each device is a lane: the devices test at once, the
  * runs of a device one after another, each telling its attempts as they finish and ending in its report; the reports
- * come in the order of the configuration. A simulator is reserved once for its lane, and a run with workers takes
- * copies of it. What cannot run is refused before anything runs: a missing scheme, a missing simulator runtime or
+ * come in the order of the configuration. A simulator is reserved for its lane until the caller's scope closes, so runs
+ * again in that scope find it booted; a run with workers takes copies of it. What cannot run is refused before anything runs: a missing scheme, a missing simulator runtime or
  * model, and what xct does not do yet.
  */
 export default class RunTestsUseCase extends Context.Service<
@@ -58,7 +59,8 @@ export default class RunTestsUseCase extends Context.Service<
       | NoScheme
       | SeveralSchemes
       | SimulatorRuntimeMissing
-      | SimulatorModelMissing
+      | SimulatorModelMissing,
+      Scope.Scope
     >
   }
 >()('@xct/application/usecases/RunTestsUseCase') {
@@ -188,60 +190,59 @@ export default class RunTestsUseCase extends Context.Service<
           )
           const lanes = [...Map.groupBy(planned, step => step.device.name).values()]
 
-          const reports = yield* Effect.scoped(
-            Effect.gen(function* () {
-              const reserved = yield* Effect.forEach(
-                lanes,
-                lane =>
-                  Effect.gen(function* () {
-                    const taken: Array<string> = []
-                    const [first] = lane
-                    const own = yield* reserveDestination(first.device, taken)
-                    return { lane, taken, destinations: [own] }
-                  }),
-                { concurrency: 1 },
-              )
+          const reports = yield* Effect.gen(function* () {
+            const reserved = yield* Effect.forEach(
+              lanes,
+              lane =>
+                Effect.gen(function* () {
+                  const taken: Array<string> = []
+                  const [first] = lane
+                  const own = yield* reserveDestination(first.device, taken)
+                  return { lane, taken, destinations: [own] }
+                }),
+              { concurrency: 1 },
+            )
 
-              return yield* Effect.forEach(
-                reserved,
-                ({ lane, taken, destinations }) =>
-                  Effect.forEach(
-                    lane,
-                    ({ index, run, device, scheme, runDirectory, container }) =>
-                      Effect.gen(function* () {
-                        const needed = device.kind === 'simulator' ? run.workers : 1
-                        while (destinations.length < needed) {
-                          destinations.push(yield* reserveDestination(device, taken))
-                        }
-                        const [own, ...workers] = destinations
-                        const report = yield* runOne(
-                          RunnerRequest.make({
-                            name: `${run.name} · ${device.name}`,
-                            root: directory,
-                            folder: `${run.name}-${device.name}`,
-                            directory: runDirectory,
-                            container,
-                            scheme,
-                            destinations: [own, ...workers.slice(0, needed - 1)],
-                            filters: request.filters,
-                            passesWithNoTests: request.passWithNoTests,
-                            iteration: null,
-                            xcodebuildArgs: [...run.xcodebuildArgs, ...request.xcodebuildArgs],
-                            testEnvironment: run.testEnvironment,
-                            rerun:
-                              run.retry > 0 ? { _tag: 'RetryOnFailure', retries: run.retry } : null,
-                          }),
-                          Duration.millis(run.slowTestThreshold),
-                          stop,
-                        )
-                        return { index, report }
-                      }),
-                    { concurrency: 1 },
-                  ),
-                { concurrency: 'unbounded' },
-              )
-            }),
-          )
+            return yield* Effect.forEach(
+              reserved,
+              ({ lane, taken, destinations }) =>
+                Effect.forEach(
+                  lane,
+                  ({ index, run, device, scheme, runDirectory, container }) =>
+                    Effect.gen(function* () {
+                      const needed = device.kind === 'simulator' ? run.workers : 1
+                      while (destinations.length < needed) {
+                        destinations.push(yield* reserveDestination(device, taken))
+                      }
+                      const [own, ...workers] = destinations
+                      const report = yield* runOne(
+                        RunnerRequest.make({
+                          name: `${run.name} · ${device.name}`,
+                          root: directory,
+                          folder: `${run.name}-${device.name}`,
+                          directory: runDirectory,
+                          container,
+                          scheme,
+                          destinations: [own, ...workers.slice(0, needed - 1)],
+                          filters: request.filters,
+                          passesWithNoTests: request.passWithNoTests,
+                          updateSnapshots: request.updateSnapshots,
+                          iteration: null,
+                          xcodebuildArgs: [...run.xcodebuildArgs, ...request.xcodebuildArgs],
+                          testEnvironment: run.testEnvironment,
+                          rerun:
+                            run.retry > 0 ? { _tag: 'RetryOnFailure', retries: run.retry } : null,
+                        }),
+                        Duration.millis(run.slowTestThreshold),
+                        stop,
+                      )
+                      return { index, report }
+                    }),
+                  { concurrency: 1 },
+                ),
+              { concurrency: 'unbounded' },
+            )
+          })
 
           return reports
             .flat()

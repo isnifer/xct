@@ -35,6 +35,8 @@ import XcresultSchemaVersion from '#infrastructure/xcresult/XcresultSchemaVersio
 const isExitCodeOnly = (issue: Issue) =>
   issue.message.startsWith('xcodebuild encountered an error (')
 
+/** The variable swift-snapshot-testing reads its record mode from; `failed` rewrites the references that do not match. */
+const SNAPSHOT_RECORD_MODE = 'SNAPSHOT_TESTING_RECORD'
 const decodeBuildErrors = Schema.decodeEffect(Schema.fromJsonString(BuildErrors))
 const decodeSchemaVersion = Schema.decodeEffect(XcresultSchemaVersion)
 const decodeAttachmentsManifest = Schema.decodeEffect(Schema.fromJsonString(AttachmentsManifest))
@@ -292,7 +294,9 @@ const XcodebuildTestRunner = Layer.effect(
                     ],
                     directory: request.directory,
                     log,
-                    testEnvironment: request.testEnvironment,
+                    testEnvironment: request.updateSnapshots
+                      ? { ...request.testEnvironment, [SNAPSHOT_RECORD_MODE]: 'failed' }
+                      : request.testEnvironment,
                   })
                   const interrupting = yield* Deferred.await(stopRequested).pipe(
                     Effect.andThen(xcodebuild.interrupt),
