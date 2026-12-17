@@ -708,6 +708,22 @@
           }
         ]
       }
+    },
+    {
+      "files": ["packages/infrastructure/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*", "fs", "fs/*", "child_process", "path", "os", "process"],
+                "message": "Infrastructure reaches files and processes through Effect services, which @effect/platform-bun provides."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
