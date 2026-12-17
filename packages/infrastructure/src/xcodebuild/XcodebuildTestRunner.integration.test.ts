@@ -26,8 +26,15 @@ const runFixture = (
   scheme: string,
   {
     testEnvironment = {},
+    rerun = null,
+    iteration = null,
     stop = 'never',
-  }: { testEnvironment?: Record<string, string>; stop?: Stop } = {},
+  }: {
+    testEnvironment?: Record<string, string>
+    rerun?: RunTestsRequest['rerun']
+    iteration?: number | null
+    stop?: Stop
+  } = {},
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
@@ -55,8 +62,9 @@ const runFixture = (
             scheme,
             destination: 'platform=macOS',
             passesWithNoTests: false,
-            iteration: null,
+            iteration,
             testEnvironment,
+            rerun,
           }),
           stops[stop],
         )
@@ -69,7 +77,7 @@ const runFixture = (
     const stopped = output.at(-1)
 
     return stopped instanceof RunnerStopped
-      ? { progress: output.slice(0, -1), stopped }
+      ? { progress: output.slice(0, -1), stopped, artifacts }
       : yield* Effect.die(`the runner did not stop with RunnerStopped: ${stopped?._tag}`)
   })
 
@@ -221,6 +229,61 @@ layer(BunServices.layer, { excludeTestServices: true })(
           expect([stopped.ending, progress.length > 0]).toStrictEqual(['interrupted', true])
           expect(results).toContain('SampleTests/ArithmeticTests/testAdds() passed')
           expect(results).not.toContain('SampleTests/ArithmeticTests/testTakesTime() passed')
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'retries a test that failed until it passes, and reports it as flaky with the failure of its first run',
+      () =>
+        Effect.gen(function* () {
+          const { progress, stopped } = yield* runFixture('Sample', 'Sample', {
+            testEnvironment: { SAMPLE_FLAKY: '1' },
+            rerun: { _tag: 'RetryOnFailure', retries: 1 },
+          })
+          const flaky = stopped.tests.find(
+            test => test.id.toString() === 'SampleTests/FlakyTests/testPassesOnRetry()',
+          )
+
+          expect([
+            progress
+              .filter(
+                event =>
+                  event instanceof TestAttempt && event.id.toString() === flaky?.id.toString(),
+              )
+              .map(event => event instanceof TestAttempt && event.status),
+            flaky?.isFlaky,
+            flaky?.failedAttempts,
+            flaky?.issues.map(issue => issue.message),
+          ]).toStrictEqual([
+            ['failed', 'passed'],
+            true,
+            1,
+            ['XCTAssertGreaterThan failed: ("1") is not greater than ("1") - fails the first time'],
+          ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'repeats every test until it fails, as many runs as asked, in the folder of its iteration',
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem
+          const { progress, stopped, artifacts } = yield* runFixture('Sample', 'Sample', {
+            rerun: { _tag: 'RepeatUntilFailure', runs: 3 },
+            iteration: 2,
+          })
+
+          expect([
+            stopped.ending,
+            progress.filter(
+              event =>
+                event instanceof TestAttempt
+                && event.id.toString() === 'SampleTests/ArithmeticTests/testAdds()',
+            ).length,
+            yield* fileSystem.exists(`${artifacts}/Sample-iteration-2/test.xcresult`),
+          ]).toStrictEqual(['tested', 3, true])
         }),
       BUILD_AND_TEST_TIMEOUT,
     )

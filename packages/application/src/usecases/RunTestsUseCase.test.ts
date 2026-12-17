@@ -33,6 +33,7 @@ const request = RunTestsRequest.make({
   passesWithNoTests: false,
   iteration: null,
   testEnvironment: {},
+  rerun: null,
 })
 const adds = attempt('ArithmeticTests/testAdds()', 'passed')
 const subtractsFails = attempt('ArithmeticTests/testSubtracts()', 'failed')

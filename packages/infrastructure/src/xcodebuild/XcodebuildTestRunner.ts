@@ -50,7 +50,7 @@ const XcodebuildTestRunner = Layer.effect(
       run: (request, stop) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const artifacts = `${project.artifacts}/${request.name}`
+            const artifacts = `${project.artifacts}/${request.name}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
             const buildBundle = `${artifacts}/build.xcresult`
             const buildLog = `${artifacts}/build.log`
             const stream = `${artifacts}/test-stream.json`
@@ -133,6 +133,20 @@ const XcodebuildTestRunner = Layer.effect(
               arguments: [
                 'test-without-building',
                 ...target,
+                ...(request.rerun === null
+                  ? []
+                  : Match.valueTags(request.rerun, {
+                      RetryOnFailure: ({ retries }) => [
+                        '-retry-tests-on-failure',
+                        '-test-iterations',
+                        `${retries + 1}`,
+                      ],
+                      RepeatUntilFailure: ({ runs }) => [
+                        '-run-tests-until-failure',
+                        '-test-iterations',
+                        `${runs}`,
+                      ],
+                    })),
                 '-collect-test-diagnostics',
                 'never',
                 '-resultStreamPath',
