@@ -13,7 +13,7 @@ The Swift xct reads `xct.config.json`, checked by `schema/xct.config.schema.json
 
 ## Decision
 
-2026-12-17: the config is `xct.config.ts`, whose default export is `defineConfig({ … })` imported from the xct package, as `vitest.config.ts` does with `defineConfig` from `vitest/config`. An Effect Schema is the one definition of the config: `defineConfig` takes its encoded type, and xct decodes the loaded module with it, refusing every invalid value with the path and the reason.
+2026-12-17: the config is `xct.config.ts`, whose default export is `defineConfig({ … })` imported from `@isnifer/xct` (npm refuses the unscoped name `xct` as too similar to existing packages), as `vitest.config.ts` does with `defineConfig` from `vitest/config`. An Effect Schema is the one definition of the config: `defineConfig` takes its encoded type, and xct decodes the loaded module with it, refusing every invalid value with the path and the reason.
 
 ## Acceptance criteria
 
