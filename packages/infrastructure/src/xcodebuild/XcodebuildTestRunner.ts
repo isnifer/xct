@@ -13,16 +13,18 @@ import * as Stream from 'effect/Stream'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
 import XcodebuildProject from '#infrastructure/xcodebuild/XcodebuildProject'
+import BuildErrors from '#infrastructure/xcresult/BuildErrors'
 import TestResults from '#infrastructure/xcresult/TestResults'
 
 /** The first schema version of `xcresulttool get test-results` with the source location of a failure. */
 const XCRESULT_SCHEMA_VERSION = '0.3.0'
 
+const decodeBuildErrors = Schema.decodeEffect(Schema.fromJsonString(BuildErrors))
 const decodeTestResults = Schema.decodeEffect(Schema.fromJsonString(TestResults))
 
 /**
- * Runs a scheme's tests with `xcodebuild test`: each attempt as the result stream reports it, then the results the
- * result bundle holds once xcodebuild exits.
+ * Builds a scheme for testing, then runs its tests without building: each attempt as the result stream reports it,
+ * then the results the result bundle holds once xcodebuild exits. A failed build stops with the errors of its bundle.
  */
 const XcodebuildTestRunner = Layer.effect(
   TestRunner,
@@ -37,21 +39,56 @@ const XcodebuildTestRunner = Layer.effect(
         Stream.unwrap(
           Effect.gen(function* () {
             const artifacts = `${project.artifacts}/${request.name}`
+            const buildBundle = `${artifacts}/build.xcresult`
             const stream = `${artifacts}/test-stream.json`
             const bundle = `${artifacts}/test.xcresult`
+            const target = [
+              '-scheme',
+              request.scheme,
+              '-destination',
+              request.destination,
+              '-derivedDataPath',
+              `${project.artifacts}/DerivedData`,
+            ]
             yield* fileSystem.makeDirectory(artifacts, { recursive: true })
+            yield* fileSystem.remove(buildBundle, { recursive: true, force: true })
             yield* fileSystem.remove(bundle, { recursive: true, force: true })
             yield* fileSystem.writeFileString(stream, '')
 
+            const build = yield* startXcodebuild({
+              arguments: ['build-for-testing', ...target, '-resultBundlePath', buildBundle],
+              directory: project.directory,
+              log: `${artifacts}/build.log`,
+              testEnvironment: {},
+            })
+            const [buildDuration, buildExitCode] = yield* Effect.timed(build.exitCode)
+            if (buildExitCode !== 0) {
+              const errors = yield* decodeBuildErrors(
+                yield* spawner.string(
+                  ChildProcess.make('xcrun', [
+                    'xcresulttool',
+                    'get',
+                    'build-results',
+                    '--path',
+                    buildBundle,
+                  ]),
+                ),
+              )
+              return Stream.make(
+                RunnerStopped.make({
+                  ending: 'buildFailed',
+                  buildDuration,
+                  testDuration: Duration.zero,
+                  tests: [],
+                  errors,
+                }),
+              )
+            }
+
             const xcodebuild = yield* startXcodebuild({
               arguments: [
-                'test',
-                '-scheme',
-                request.scheme,
-                '-destination',
-                request.destination,
-                '-derivedDataPath',
-                `${project.artifacts}/DerivedData`,
+                'test-without-building',
+                ...target,
                 '-collect-test-diagnostics',
                 'never',
                 '-resultStreamPath',
@@ -88,7 +125,7 @@ const XcodebuildTestRunner = Layer.effect(
 
               return RunnerStopped.make({
                 ending: 'tested',
-                buildDuration: Duration.zero,
+                buildDuration,
                 testDuration,
                 tests,
                 errors: [],
