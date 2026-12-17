@@ -4,6 +4,7 @@ import * as Effect from 'effect/Effect'
 import * as SchemaIssue from 'effect/SchemaIssue'
 import Issue from '#domain/value-objects/Issue'
 import TestId from '#domain/value-objects/TestId'
+import type TestStatus from '#domain/value-objects/TestStatus'
 import RunReport from './RunReport'
 import TestResult from './TestResult'
 
@@ -11,7 +12,7 @@ const issue = Issue.make({
   message: 'XCTAssertEqual failed: ("3") is not equal to ("4")',
   location: null,
 })
-const result = (identifier: string, status: 'passed' | 'failed' | 'skipped') =>
+const result = (identifier: string, status: TestStatus) =>
   TestResult.make({
     id: TestId.fromIdentifier('SampleTests', identifier),
     status,
@@ -23,6 +24,7 @@ const result = (identifier: string, status: 'passed' | 'failed' | 'skipped') =>
 const passed = result('ArithmeticTests/testAdds()', 'passed')
 const failed = result('ArithmeticTests/testSubtracts()', 'failed')
 const skipped = result('ArithmeticTests/testSkips()', 'skipped')
+const failedAsExpected = result('ArithmeticTests/testKnownBug()', 'expectedFailure')
 const report = {
   name: 'unit · iphone',
   scheme: 'Sample',
@@ -38,6 +40,16 @@ describe(RunReport, () => {
       run: { ending: 'tested', tests: [passed, skipped], errors: [], passesWithNoTests: false },
       outcome: 'passed',
       case: 'every test passed or was skipped',
+    },
+    {
+      run: {
+        ending: 'tested',
+        tests: [passed, failedAsExpected],
+        errors: [],
+        passesWithNoTests: false,
+      },
+      outcome: 'passed',
+      case: 'a test failed as expected',
     },
     {
       run: { ending: 'tested', tests: [passed, failed], errors: [], passesWithNoTests: false },
@@ -77,14 +89,23 @@ describe(RunReport, () => {
     const run = RunReport.make({
       ...report,
       ending: 'tested',
-      tests: [passed, failed, skipped, result('ArithmeticTests/testMultiplies()', 'passed')],
+      tests: [
+        passed,
+        failed,
+        failedAsExpected,
+        skipped,
+        result('ArithmeticTests/testMultiplies()', 'passed'),
+      ],
       errors: [],
       passesWithNoTests: false,
     })
 
-    expect([run.count('passed'), run.count('failed'), run.count('skipped')]).toStrictEqual([
-      2, 1, 1,
-    ])
+    expect([
+      run.count('passed'),
+      run.count('failed'),
+      run.count('expectedFailure'),
+      run.count('skipped'),
+    ]).toStrictEqual([2, 1, 1, 1])
   })
 
   it.effect.each([

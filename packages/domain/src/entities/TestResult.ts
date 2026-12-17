@@ -24,7 +24,7 @@ export default class TestResult extends Schema.Class<TestResult, Brand.Brand<'Te
         return 'only a test that passed in the end has failed attempts before it'
       }
       if (test.issues.length > 0 && test.status !== 'failed' && test.failedAttempts === 0) {
-        return 'a test that passed at once or was skipped has no issues'
+        return 'a test that passed at once, failed as expected or was skipped has no issues'
       }
       return undefined
     }),

@@ -35,6 +35,11 @@ describe(TestResult, () => {
       case: 'failed',
     },
     {
+      fields: { status: 'expectedFailure', issues: [], failedAttempts: 0 },
+      isFlaky: false,
+      case: 'failed as expected',
+    },
+    {
       fields: { status: 'skipped', issues: [], failedAttempts: 0 },
       isFlaky: false,
       case: 'skipped',
@@ -58,11 +63,19 @@ describe(TestResult, () => {
     },
     {
       fields: { status: 'passed', issues: [issue], failedAttempts: 0 },
-      rule: 'a test that passed at once or was skipped has no issues',
+      rule: 'a test that passed at once, failed as expected or was skipped has no issues',
     },
     {
       fields: { status: 'skipped', issues: [issue], failedAttempts: 0 },
-      rule: 'a test that passed at once or was skipped has no issues',
+      rule: 'a test that passed at once, failed as expected or was skipped has no issues',
+    },
+    {
+      fields: { status: 'expectedFailure', issues: [issue], failedAttempts: 0 },
+      rule: 'a test that passed at once, failed as expected or was skipped has no issues',
+    },
+    {
+      fields: { status: 'expectedFailure', issues: [], failedAttempts: 1 },
+      rule: 'only a test that passed in the end has failed attempts before it',
     },
     {
       fields: { status: 'passed', issues: [], failedAttempts: -1 },
