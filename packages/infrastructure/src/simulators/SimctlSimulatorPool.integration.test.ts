@@ -12,6 +12,11 @@ import SimctlSimulatorPool from './SimctlSimulatorPool'
 
 const isOff = Bun.env.XCT_INTEGRATION === undefined
 const SIMULATOR = 'xct Settings iPhone'
+const POSTERS_SIMULATOR = 'xct Posters iPhone'
+const POSTER_VERSION =
+  'Library/Application Support/PRBPosterExtensionDataStore/61/Extensions/com.apple.MercuryPoster/descriptors/DA937F5B-83EC-4172-A136-FA7D9BDD4E43/versions/1'
+const POSTER_SNAPSHOT = `${POSTER_VERSION}/scratch/SnapshotCache.cachedb/PosterSnapshotCache.bundle/SnapshotBundles/F9C6485A-B8BC-4188-B853-0972A50A97B5/Snapshot.pks/Resources/Composite.atx`
+const POSTER_CONFIGURATION = `${POSTER_VERSION}/Configuration.plist`
 const MUON_STATUS_BAR_TIME = '2026-12-14T05:41:00.000Z'
 const BOOT_AND_SET_UP_TIMEOUT = 300_000
 const SETTLED = Duration.seconds(10)
@@ -129,6 +134,55 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
         ])
       }).pipe(
         Effect.ensuring(Effect.sync(() => Bun.spawnSync(['xcrun', 'simctl', 'delete', SIMULATOR]))),
+      ),
+    BOOT_AND_SET_UP_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'drops the wallpaper snapshots a simulator piled up over its boots before it takes the simulator, and keeps its wallpaper',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const caches = yield* fileSystem.makeTempDirectoryScoped()
+        const udid = yield* read(
+          'xcrun',
+          'simctl',
+          'create',
+          POSTERS_SIMULATOR,
+          'com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro',
+        )
+        const dataPath = (yield* deviceOf(udid))?.dataPath
+        expect(dataPath).toBeDefined()
+        for (const file of [POSTER_SNAPSHOT, POSTER_CONFIGURATION]) {
+          const path = `${dataPath}/${file}`
+          yield* fileSystem.makeDirectory(path.slice(0, path.lastIndexOf('/')), { recursive: true })
+          yield* fileSystem.writeFileString(path, 'poster')
+        }
+
+        yield* Effect.gen(function* () {
+          const pool = yield* SimulatorPool
+          yield* pool.reserve(
+            {
+              name: 'iphone',
+              platform: 'iOS',
+              model: 'iPhone 18 Pro',
+              simulator: POSTERS_SIMULATOR,
+            },
+            [],
+          )
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(ProcessLocks.layer(caches)))),
+        )
+
+        expect([
+          yield* fileSystem.exists(`${dataPath}/${POSTER_VERSION}/scratch/SnapshotCache.cachedb`),
+          yield* fileSystem.exists(`${dataPath}/${POSTER_CONFIGURATION}`),
+        ]).toStrictEqual([false, true])
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => Bun.spawnSync(['xcrun', 'simctl', 'delete', POSTERS_SIMULATOR])),
+        ),
       ),
     BOOT_AND_SET_UP_TIMEOUT,
   )

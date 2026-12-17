@@ -27,6 +27,10 @@ it exits:
 - Each project builds in a folder of xct's caches; one xct running next to another builds in a second folder, reused
   later.
 
+Before it boots a simulator, xct deletes the wallpaper snapshots iOS keeps for every boot and never drops
+(`scratch/SnapshotCache.cachedb` in the simulator's `PRBPosterExtensionDataStore`): run after run they grow to gigabytes
+per simulator. The wallpaper draws afresh.
+
 ## Known limits
 
 - A parameterized Swift Testing test counts once or once per argument, depending on the Xcode version.

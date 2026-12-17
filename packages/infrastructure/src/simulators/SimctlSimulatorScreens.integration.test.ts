@@ -56,7 +56,16 @@ layer(BunServices.layer, { excludeTestServices: true })(
                 .trim(),
           }
           yield* Effect.addFinalizer(() =>
-            Effect.sync(() => Bun.spawnSync(['xcrun', 'simctl', 'shutdown', own.udid])),
+            Effect.sync(() => {
+              Bun.spawnSync(['xcrun', 'simctl', 'shutdown', own.udid])
+              Bun.spawnSync([
+                'xcrun',
+                'simctl',
+                'delete',
+                IPHONE.simulator,
+                `${IPHONE.simulator} 2`,
+              ])
+            }),
           )
           Bun.spawnSync(['xcrun', 'simctl', 'bootstatus', own.udid, '-b'])
           const outsideXct = yield* screens.findShown(IPHONE, 1)

@@ -36,6 +36,11 @@ const STATUS_BAR_FLAGS = [
 const REDUCE_MOTION_CHECKS_AFTER_BOOT = 5
 const REDUCE_MOTION_CHECK_INTERVAL = Duration.seconds(1)
 const REDUCE_MOTION_MOST_CHECKS = 30
+/**
+ * iOS keeps a snapshot of the wallpaper for every boot, rotation and appearance under `scratch` in this store and never
+ * drops them: a simulator xct boots run after run piles up gigabytes. With them gone the wallpaper draws afresh.
+ */
+const POSTER_STORE = 'Library/Application Support/PRBPosterExtensionDataStore'
 /** Simulators found or created with `simctl`, locked against other xct processes, set up as their device says. */
 const SimctlSimulatorPool = Layer.effect(
   SimulatorPool,
@@ -201,7 +206,8 @@ const SimctlSimulatorPool = Layer.effect(
         taken: ReadonlyArray<string>,
       ) {
         for (let copy = 1; ; copy += 1) {
-          const choice = yield* chooseSimulator(yield* loadCatalog, device, copy)
+          const catalog = yield* loadCatalog
+          const choice = yield* chooseSimulator(catalog, device, copy)
           if (choice._tag === 'Existing') {
             const ours = yield* locks.holds(`simulator ${choice.udid}`)
             const leftBehind = choice.booted && !ours && (yield* locks.isLeftBehind(choice.udid))
@@ -213,6 +219,32 @@ const SimctlSimulatorPool = Layer.effect(
             if (free) {
               if (leftBehind) {
                 yield* simctl('shutdown', choice.udid)
+              }
+              const dataPath = Object.values(catalog.devices)
+                .flat()
+                .find(found => found.udid === choice.udid)?.dataPath
+              const posterStore = `${dataPath}/${POSTER_STORE}`
+              const shutDown = !choice.booted || leftBehind
+              if (
+                shutDown
+                && (yield* run('/bin/test', ['-d', posterStore]).pipe(Effect.exit))._tag
+                  === 'Success'
+              ) {
+                yield* run('/usr/bin/find', [
+                  posterStore,
+                  '-type',
+                  'd',
+                  '-name',
+                  'SnapshotCache.cachedb',
+                  '-path',
+                  '*/scratch/*',
+                  '-prune',
+                  '-exec',
+                  'rm',
+                  '-rf',
+                  '{}',
+                  '+',
+                ])
               }
               return yield* take(
                 device,
