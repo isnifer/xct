@@ -76,6 +76,10 @@ private func resource(_ name: String) throws -> Data {
     #expect(identifiers.count == 9)
   }
 
+  @Test func aRunnerThatDiesWhileListingIsAnErrorNotZeroTests() {
+    #expect(throws: XctError.self) { try TestEnumeration.identifiers(from: resource("enumeration-runner-killed.json")) }
+  }
+
   @Test func aTestMatchesWhenItsIdentifierContainsAnyFilter() {
     let identifiers = ["T/A/one()", "T/A/two()", "T/B/one()"]
     #expect(TestEnumeration.select(identifiers, matching: ["B/", "two"]) == ["T/A/two()", "T/B/one()"])

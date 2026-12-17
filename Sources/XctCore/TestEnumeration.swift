@@ -13,7 +13,12 @@ public enum TestEnumeration {
       default: node.children?.forEach { walk($0, path: path + [node.name]) }
       }
     }
-    try JSONDecoder().decode(Output.self, from: data).values.forEach { walk($0, path: []) }
+    let output = try JSONDecoder().decode(Output.self, from: data)
+    output.values.forEach { walk($0, path: []) }
+    // A runner that dies while listing leaves a target with no tests and says why in `errors`.
+    if let errors = output.errors, !errors.isEmpty {
+      throw XctError.tool(command: "xcodebuild -enumerate-tests", status: 0, output: errors.joined(separator: "\n"))
+    }
     var seen = Set<String>()
     return identifiers.filter { seen.insert($0).inserted }
   }
@@ -23,7 +28,10 @@ public enum TestEnumeration {
     identifiers.filter { identifier in filters.contains { identifier.contains($0) } }
   }
 
-  private struct Output: Decodable { let values: [Node] }
+  private struct Output: Decodable {
+    let values: [Node]
+    let errors: [String]?
+  }
 
   private struct Node: Decodable {
     let kind: String
