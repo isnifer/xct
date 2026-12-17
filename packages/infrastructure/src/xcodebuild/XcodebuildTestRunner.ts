@@ -11,6 +11,7 @@ import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
+import explainTestRunExit from '#infrastructure/xcodebuild/explainTestRunExit'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
@@ -50,6 +51,7 @@ const XcodebuildTestRunner = Layer.effect(
             const buildLog = `${artifacts}/build.log`
             const stream = `${artifacts}/test-stream.json`
             const bundle = `${artifacts}/test.xcresult`
+            const testLog = `${artifacts}/test.log`
             const target = [
               '-scheme',
               request.scheme,
@@ -130,7 +132,7 @@ const XcodebuildTestRunner = Layer.effect(
                 bundle,
               ],
               directory: project.directory,
-              log: `${artifacts}/test.log`,
+              log: testLog,
               testEnvironment: request.testEnvironment,
             })
             const interruptingTests = yield* Deferred.await(stopRequested).pipe(
@@ -144,7 +146,7 @@ const XcodebuildTestRunner = Layer.effect(
             )
 
             const stopped = Effect.gen(function* () {
-              const [testDuration] = yield* Fiber.join(exit)
+              const [testDuration, testStatus] = yield* Fiber.join(exit)
               yield* Fiber.interrupt(interruptingTests)
               const tests = yield* decodeTestResults(
                 yield* spawner.string(
@@ -166,7 +168,11 @@ const XcodebuildTestRunner = Layer.effect(
                 buildDuration,
                 testDuration,
                 tests,
-                errors: [],
+                errors: explainTestRunExit(
+                  testStatus,
+                  tests,
+                  yield* fileSystem.readFileString(testLog),
+                ),
               })
             })
 

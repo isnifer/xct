@@ -114,6 +114,36 @@ layer(BunServices.layer, { excludeTestServices: true })(
     )
 
     it.effect.skipIf(isOff)(
+      'reports the tests that failed with their failures, and no error besides',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', {
+            testEnvironment: { SAMPLE_FAIL: '1' },
+          })
+
+          expect([
+            stopped.ending,
+            stopped.errors,
+            stopped.tests
+              .filter(test => test.status === 'failed')
+              .map(
+                test =>
+                  `${test.id.toString()}: ${test.issues.map(issue => issue.message).join(' | ')}`,
+              )
+              .toSorted(),
+          ]).toStrictEqual([
+            'tested',
+            [],
+            [
+              'SampleTests/Addition/failsOnPurpose(): Expectation failed: Sample.add(1, 1) == 3\nSample.add(1, 1) → 2',
+              'SampleTests/ArithmeticTests/testFailsOnPurpose(): XCTAssertEqual failed: ("4") is not equal to ("5") - two and two',
+            ],
+          ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
       'stops the Broken package at its build, with the compiler error and where it points',
       () =>
         Effect.gen(function* () {

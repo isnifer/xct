@@ -25,6 +25,28 @@ describe(findLogErrors, () => {
     ])
   })
 
+  it('finds what testing failed for, as xcodebuild lists it under Testing failed', () => {
+    expect(
+      findLogErrors(
+        [
+          'Testing failed:',
+          '\tEarly unexpected exit, operation never finished bootstrapping',
+          '\tEarly unexpected exit, operation never finished bootstrapping',
+          '',
+          '** TEST FAILED **',
+          '',
+          'Failing tests:',
+          '\tArithmeticTests.testFailsOnPurpose()',
+        ].join('\n'),
+      ),
+    ).toStrictEqual([
+      Issue.make({
+        message: 'Early unexpected exit, operation never finished bootstrapping',
+        location: null,
+      }),
+    ])
+  })
+
   it('finds nothing in a log where xcodebuild printed no error of its own', () => {
     expect(findLogErrors('** BUILD FAILED **\n')).toStrictEqual([])
   })
