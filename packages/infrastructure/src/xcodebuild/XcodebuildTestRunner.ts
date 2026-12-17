@@ -1,6 +1,5 @@
 import TestRunner from '@xct/application/ports/TestRunner'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
-import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
@@ -11,8 +10,7 @@ import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
-import followFile from '#infrastructure/followFile'
-import decodeResultStream from '#infrastructure/xcodebuild/decodeResultStream'
+import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
 import XcodebuildProject from '#infrastructure/xcodebuild/XcodebuildProject'
 import TestResults from '#infrastructure/xcresult/TestResults'
@@ -97,8 +95,7 @@ const XcodebuildTestRunner = Layer.effect(
               })
             })
 
-            return decodeResultStream(followFile(stream, exited)).pipe(
-              Stream.filter(Schema.is(TestAttempt)),
+            return followTestAttempts(stream, exited).pipe(
               Stream.concat(Stream.fromEffect(stopped)),
             )
           }),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import RunReport from '@xct/domain/entities/RunReport'
 import TestResult from '@xct/domain/entities/TestResult'
+import LiveProgressLost from '@xct/domain/events/LiveProgressLost'
 import type RunEvent from '@xct/domain/events/RunEvent'
 import RunFinished from '@xct/domain/events/RunFinished'
 import TestAttempted from '@xct/domain/events/TestAttempted'
@@ -63,7 +64,7 @@ const stopped = RunnerStopped.make({
   errors: [],
 })
 
-const runTests = (outputs: ReadonlyArray<TestAttempt | RunnerStopped>) => {
+const runTests = (outputs: ReadonlyArray<TestAttempt | LiveProgressLost | RunnerStopped>) => {
   const published: Array<RunEvent> = []
   const ran = Effect.gen(function* () {
     const useCase = yield* RunTestsUseCase
@@ -101,6 +102,24 @@ describe(RunTestsUseCase, () => {
           TestAttempted.make({ attempt: subtractsFails }),
           TestAttempted.make({ attempt: adds }),
           TestAttempted.make({ attempt: subtractsPasses }),
+          RunFinished.make({ report }),
+        ])
+      }),
+  )
+
+  it.effect(
+    'tells that the live progress is lost, and still reports the results the runner gives at its end',
+    () =>
+      Effect.gen(function* () {
+        const lost = LiveProgressLost.make({ reason: 'testFinished is read by its own schema' })
+        const { ran, published } = runTests([adds, lost, stopped])
+
+        const report = yield* ran
+
+        expect(report).toStrictEqual(RunReport.make({ ...request, ...stopped }))
+        expect(published).toStrictEqual([
+          TestAttempted.make({ attempt: adds }),
+          lost,
           RunFinished.make({ report }),
         ])
       }),

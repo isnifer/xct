@@ -32,6 +32,7 @@ export default class RunTestsUseCase extends Context.Service<
                       const { run, events: recorded } = state.recordAttempt(attempt)
                       return Effect.as(events.publishAll(recorded), run)
                     },
+                    LiveProgressLost: lost => Effect.as(events.publishAll([lost]), state),
                     RunnerStopped: ({ ending, buildDuration, testDuration, tests, errors }) => {
                       const { report, events: recorded } = state.finish({
                         ending,
