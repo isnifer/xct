@@ -18,7 +18,7 @@ type XcodebuildInvocation = {
  * Starts xcodebuild with its whole output in the log. Its `exitCode` waits for xcodebuild to exit and the log to hold all
  * of its output. Closing the scope interrupts xcodebuild the way Ctrl-C does, so it still writes its result bundle.
  */
-const startXcodebuild = Effect.fnUntraced(function* (invocation: XcodebuildInvocation) {
+const startXcodebuild = Effect.fn('startXcodebuild')(function* (invocation: XcodebuildInvocation) {
   const spawner = yield* ChildProcessSpawner
   const fileSystem = yield* FileSystem.FileSystem
   const xcodebuild = yield* spawner.spawn(
