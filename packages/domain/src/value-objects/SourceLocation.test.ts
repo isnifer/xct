@@ -1,4 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
+import * as Effect from 'effect/Effect'
+import * as SchemaIssue from 'effect/SchemaIssue'
 import SourceLocation from './SourceLocation'
 
 describe(SourceLocation, () => {
@@ -12,18 +14,28 @@ describe(SourceLocation, () => {
     ])
   })
 
-  it.each([
-    { fields: { file: '', line: 1, column: null }, reason: 'a file with no path' },
+  it.effect.each([
+    {
+      fields: { file: '', line: 1, column: null },
+      refusal: 'Expected a value with a length of at least 1\n  at ["file"]',
+    },
     {
       fields: { file: '/work/Sum.swift', line: 0, column: null },
-      reason: 'line 0: Xcode counts from 1',
+      refusal: 'Expected a value greater than or equal to 1\n  at ["line"]',
     },
     {
       fields: { file: '/work/Sum.swift', line: 1.5, column: null },
-      reason: 'a line between lines',
+      refusal: 'Expected an integer\n  at ["line"]',
     },
-    { fields: { file: '/work/Sum.swift', line: 1, column: 0 }, reason: 'column 0' },
-  ])('refuses $reason', ({ fields }) => {
-    expect(() => SourceLocation.make(fields)).toThrow('Schema validation failed')
-  })
+    {
+      fields: { file: '/work/Sum.swift', line: 1, column: 0 },
+      refusal: 'Expected a value greater than or equal to 1\n  at ["column"]',
+    },
+  ])('refuses $fields: $refusal', ({ fields, refusal }) =>
+    Effect.gen(function* () {
+      const issue = yield* Effect.flip(SourceLocation.makeEffect(fields))
+
+      expect(SchemaIssue.makeFormatterDefault()(issue)).toBe(refusal)
+    }),
+  )
 })

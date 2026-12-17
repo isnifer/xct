@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import * as Equal from 'effect/Equal'
+import * as SchemaIssue from 'effect/SchemaIssue'
 import TestId from './TestId'
 
 describe(TestId, () => {
@@ -30,14 +31,23 @@ describe(TestId, () => {
   })
 
   it.each([
-    ['', 'ArithmeticTests/testAdds()'],
-    ['SampleTests', ''],
-    ['SampleTests', 'ArithmeticTests/'],
-    ['SampleTests', 'ArithmeticTests//testAdds()'],
+    { target: '', identifier: 'ArithmeticTests/testAdds()', part: '["target"]' },
+    { target: 'SampleTests', identifier: '', part: '["name"]' },
+    { target: 'SampleTests', identifier: 'ArithmeticTests/', part: '["name"]' },
+    { target: 'SampleTests', identifier: 'ArithmeticTests//testAdds()', part: '["suite"][1]' },
   ])(
-    'refuses target %j with identifier %j: every part of a test id has a name',
-    (target, identifier) => {
-      expect(() => TestId.fromIdentifier(target, identifier)).toThrow('Schema validation failed')
+    'refuses target $target with identifier $identifier: $part has no name',
+    ({ target, identifier, part }) => {
+      expect(() => TestId.fromIdentifier(target, identifier)).toThrow(
+        expect.objectContaining({
+          cause: expect.toSatisfy(
+            cause =>
+              SchemaIssue.isIssue(cause)
+              && SchemaIssue.makeFormatterDefault()(cause)
+                === `Expected a value with a length of at least 1\n  at ${part}`,
+          ),
+        }),
+      )
     },
   )
 })
