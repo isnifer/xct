@@ -1,0 +1,21 @@
+{
+  "name": "@xct/application",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#application/*": "./src/*.ts"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "lint:effect": "effect-tsgo diagnostics --project tsconfig.json --format pretty"
+  },
+  "dependencies": {
+    "@xct/domain": "workspace:*",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.2.1"
+  }
+}

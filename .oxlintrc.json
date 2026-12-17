@@ -684,6 +684,30 @@
           }
         ]
       }
+    },
+    {
+      "files": ["packages/application/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "*",
+                  "!effect",
+                  "!effect/*",
+                  "!@effect/vitest",
+                  "!@xct/domain/**",
+                  "!\\#application/**",
+                  "!./*"
+                ],
+                "message": "The application imports only Effect, the domain, its own modules through #application/ and its siblings through ./."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
