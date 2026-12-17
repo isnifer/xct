@@ -55,9 +55,21 @@ const pressCtrlCAfterTheFirstTest = (times: number) =>
       Stream.mkString,
       Effect.forkChild,
     )
-    const stderr = yield* Effect.forkChild(Stream.mkString(Stream.decodeText(handle.stderr)))
+    const stopping = yield* Deferred.make<void>()
+    const stderr = yield* handle.stderr.pipe(
+      Stream.decodeText,
+      Stream.tap(text =>
+        text.includes('xct: stopping the run')
+          ? Deferred.succeed(stopping, undefined)
+          : Effect.void,
+      ),
+      Stream.mkString,
+      Effect.forkChild,
+    )
     yield* Deferred.await(firstTest)
-    for (let press = 0; press < times; press += 1) {
+    process.kill(-Number(handle.pid), 'SIGINT')
+    if (times === 2) {
+      yield* Deferred.await(stopping)
       process.kill(-Number(handle.pid), 'SIGINT')
     }
     const [took, exitCode] = yield* Effect.timed(handle.exitCode)

@@ -1,0 +1,178 @@
+import * as BunServices from '@effect/platform-bun/BunServices'
+import { expect, layer } from '@effect/vitest'
+import SimulatorPool from '@xct/application/ports/SimulatorPool'
+import * as Duration from 'effect/Duration'
+import * as Effect from 'effect/Effect'
+import * as FileSystem from 'effect/FileSystem'
+import * as Layer from 'effect/Layer'
+import * as Schema from 'effect/Schema'
+import ProcessLocks from '#infrastructure/locks/ProcessLocks'
+import SimulatorCatalog from '#infrastructure/simulators/SimulatorCatalog'
+import SimctlSimulatorPool from './SimctlSimulatorPool'
+
+const isOff = Bun.env.XCT_INTEGRATION === undefined
+const SIMULATOR = 'xct Settings iPhone'
+const MUON_STATUS_BAR_TIME = '2026-12-14T05:41:00.000Z'
+const BOOT_AND_SET_UP_TIMEOUT = 300_000
+const SETTLED = Duration.seconds(10)
+const RESTRICTION_FILES = [
+  'Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist',
+  'Library/UserConfigurationProfiles/EffectiveUserSettings.plist',
+  'Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist',
+]
+
+const decodeCatalog = Schema.decodeUnknownEffect(Schema.fromJsonString(SimulatorCatalog))
+const read = (...command: ReadonlyArray<string>) =>
+  Effect.sync(() =>
+    Bun.spawnSync([...command])
+      .stdout.toString()
+      .trim(),
+  )
+const deviceOf = (udid: string) =>
+  Effect.flatMap(read('xcrun', 'simctl', 'list', '-j', 'devices', 'runtimes'), json =>
+    Effect.map(decodeCatalog(json), catalog =>
+      Object.values(catalog.devices)
+        .flat()
+        .find(device => device.udid === udid),
+    ),
+  )
+
+layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on this Mac', it => {
+  it.effect.skipIf(isOff)(
+    'sets a simulator up as muon-tv asks, and shuts it down when the scope closes',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const caches = yield* fileSystem.makeTempDirectoryScoped()
+        const udids: Array<string> = []
+
+        const seen = yield* Effect.gen(function* () {
+          const pool = yield* SimulatorPool
+          const { udid } = yield* pool.reserve(
+            {
+              name: 'iphone',
+              platform: 'iOS',
+              model: 'iPhone 18 Pro',
+              simulator: SIMULATOR,
+              settings: {
+                hardwareKeyboard: false,
+                passwordAutoFill: false,
+                statusBar: {
+                  time: MUON_STATUS_BAR_TIME,
+                  batteryState: 'charged',
+                  batteryLevel: 100,
+                },
+                reduceMotion: true,
+              },
+            },
+            [],
+          )
+          udids.push(udid)
+          const device = yield* deviceOf(udid)
+
+          return {
+            state: device?.state,
+            passwordAutoFill: yield* Effect.forEach(
+              RESTRICTION_FILES,
+              file =>
+                read(
+                  'plutil',
+                  '-extract',
+                  'restrictedBool.allowPasswordAutoFill.value',
+                  'raw',
+                  `${device?.dataPath}/${file}`,
+                ),
+              { concurrency: 1 },
+            ),
+            reduceMotion: yield* read(
+              'xcrun',
+              'simctl',
+              'spawn',
+              udid,
+              'defaults',
+              'read',
+              'com.apple.Accessibility',
+              'ReduceMotionEnabled',
+            ),
+            statusBar: yield* read('xcrun', 'simctl', 'status_bar', udid, 'list'),
+            hardwareKeyboard: yield* read(
+              'defaults',
+              'read',
+              'com.apple.iphonesimulator',
+              'DevicePreferences',
+            ),
+          }
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(ProcessLocks.layer(caches)))),
+        )
+        const [udid] = udids
+        const after = yield* deviceOf(udid ?? '')
+
+        expect([
+          seen.state,
+          seen.passwordAutoFill,
+          seen.reduceMotion,
+          seen.statusBar.split('\n').slice(2),
+          seen.hardwareKeyboard.includes(`"${udid}" =     {\n        ConnectHardwareKeyboard = 0;`),
+          after?.state,
+        ]).toStrictEqual([
+          'Booted',
+          ['false', 'false', 'false'],
+          '1',
+          [
+            `Time: ${new Date(MUON_STATUS_BAR_TIME).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
+            'Battery State: 2, Battery Level: 100, Not Charging: 0',
+          ],
+          true,
+          'Shutdown',
+        ])
+      }).pipe(
+        Effect.ensuring(Effect.sync(() => Bun.spawnSync(['xcrun', 'simctl', 'delete', SIMULATOR]))),
+      ),
+    BOOT_AND_SET_UP_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'keeps Reduce Motion on a simulator whose first boot resets the accessibility settings',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const caches = yield* fileSystem.makeTempDirectoryScoped()
+
+        const reduceMotion = yield* Effect.gen(function* () {
+          const pool = yield* SimulatorPool
+          const { udid } = yield* pool.reserve(
+            {
+              name: 'iphone',
+              platform: 'iOS',
+              model: 'iPhone 18 Pro',
+              os: '27.3',
+              simulator: SIMULATOR,
+              settings: { reduceMotion: true },
+            },
+            [],
+          )
+          yield* Effect.sleep(SETTLED)
+          return yield* read(
+            'xcrun',
+            'simctl',
+            'spawn',
+            udid,
+            'defaults',
+            'read',
+            'com.apple.Accessibility',
+            'ReduceMotionEnabled',
+          )
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(ProcessLocks.layer(caches)))),
+        )
+
+        expect(reduceMotion).toBe('1')
+      }).pipe(
+        Effect.ensuring(Effect.sync(() => Bun.spawnSync(['xcrun', 'simctl', 'delete', SIMULATOR]))),
+      ),
+    BOOT_AND_SET_UP_TIMEOUT,
+  )
+})

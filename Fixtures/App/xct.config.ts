@@ -5,9 +5,19 @@ export default defineConfig({
     iphone: {
       platform: 'iOS',
       model: 'iPhone 18 Pro',
-      settings: { hardwareKeyboard: false, statusBar: { time: '9:41' }, appearance: 'dark' },
+      settings: {
+        hardwareKeyboard: false,
+        passwordAutoFill: false,
+        statusBar: { time: '2026-12-14T05:41:00.000Z', batteryState: 'charged', batteryLevel: 100 },
+        appearance: 'dark',
+        reduceMotion: true,
+      },
     },
-    'apple-tv': { platform: 'tvOS', model: 'Apple TV 4K (3rd generation)' },
+    'apple-tv': {
+      platform: 'tvOS',
+      model: 'Apple TV 4K (3rd generation)',
+      settings: { hardwareKeyboard: false, reduceMotion: true },
+    },
   },
   runs: [
     {

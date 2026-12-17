@@ -1,6 +1,7 @@
 import type Simulator from '@xct/application/config/Simulator'
 import SimulatorPool from '@xct/application/ports/SimulatorPool'
 import Destination from '@xct/domain/value-objects/Destination'
+import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as ChildProcess from 'effect/process/ChildProcess'
@@ -28,6 +29,14 @@ const STATUS_BAR_FLAGS = [
   'batteryState',
   'batteryLevel',
 ] as const
+/**
+ * Right after the first boot of some simulators (iPhone 18 Pro on iOS 27.3, checked with Xcode 27.3), the accessibility
+ * daemon resets its preferences once, a few seconds after `bootstatus`, and drops Reduce Motion written before. A
+ * simulator booted now keeps it only once it held for these checks in a row; one booted earlier keeps it at once.
+ */
+const REDUCE_MOTION_CHECKS_AFTER_BOOT = 5
+const REDUCE_MOTION_CHECK_INTERVAL = Duration.seconds(1)
+const REDUCE_MOTION_MOST_CHECKS = 30
 const decodeCatalog = Schema.decodeUnknownEffect(Schema.fromJsonString(SimulatorCatalog))
 
 /** Simulators found or created with `simctl`, locked against other xct processes, set up as their device says. */
@@ -117,7 +126,7 @@ const SimctlSimulatorPool = Layer.effect(
         yield* simctl('bootstatus', udid, '-b')
       }
       if (reduceMotion !== undefined) {
-        yield* simctl(
+        const writeReduceMotion = simctl(
           'spawn',
           udid,
           'defaults',
@@ -127,6 +136,33 @@ const SimctlSimulatorPool = Layer.effect(
           '-bool',
           reduceMotion ? 'YES' : 'NO',
         )
+        const checksToHold = booted ? 1 : REDUCE_MOTION_CHECKS_AFTER_BOOT
+        yield* writeReduceMotion
+        let held = 0
+        for (let check = 1; held < checksToHold; check += 1) {
+          if (check > REDUCE_MOTION_MOST_CHECKS) {
+            return yield* Effect.die(
+              `Reduce Motion of the simulator ${udid} does not stay ${reduceMotion ? 'on' : 'off'}`,
+            )
+          }
+          if (checksToHold > 1) {
+            yield* Effect.sleep(REDUCE_MOTION_CHECK_INTERVAL)
+          }
+          const value = yield* simctl(
+            'spawn',
+            udid,
+            'defaults',
+            'read',
+            'com.apple.Accessibility',
+            'ReduceMotionEnabled',
+          )
+          if (value.trim() === (reduceMotion ? '1' : '0')) {
+            held += 1
+          } else {
+            held = 0
+            yield* writeReduceMotion
+          }
+        }
       }
       if (statusBar !== undefined) {
         yield* simctl(
