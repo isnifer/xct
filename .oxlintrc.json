@@ -647,7 +647,7 @@
     "vitest/expect-expect": [
       "error",
       {
-        "assertFunctionNames": ["expect", "assert"]
+        "assertFunctionNames": ["expect", "expectTypeOf", "assert"]
       }
     ]
   },
@@ -715,9 +715,31 @@
         "no-restricted-imports": [
           "error",
           {
+            "paths": [
+              {
+                "name": "fs",
+                "message": "Infrastructure reaches files and processes through Effect services, which @effect/platform-bun provides."
+              },
+              {
+                "name": "child_process",
+                "message": "Infrastructure reaches files and processes through Effect services, which @effect/platform-bun provides."
+              },
+              {
+                "name": "path",
+                "message": "Infrastructure reaches files and processes through Effect services, which @effect/platform-bun provides."
+              },
+              {
+                "name": "os",
+                "message": "Infrastructure reaches files and processes through Effect services, which @effect/platform-bun provides."
+              },
+              {
+                "name": "process",
+                "message": "Infrastructure reaches files and processes through Effect services, which @effect/platform-bun provides."
+              }
+            ],
             "patterns": [
               {
-                "group": ["node:*", "fs", "fs/*", "child_process", "path", "os", "process"],
+                "group": ["node:*", "fs/*"],
                 "message": "Infrastructure reaches files and processes through Effect services, which @effect/platform-bun provides."
               }
             ]
