@@ -335,16 +335,34 @@ struct Sim: ParsableCommand {
     draw("\u{1B}[?25l\u{1B}[2J")
     defer { draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[2J\u{1B}[H\u{1B}[?25h") }
     var size = winsize()
+    var shown = 0
     while !Interruption.isRequested {
-      guard let booted = try? SimulatorScreen.booted(model: model, platform: chosen.platform, os: os, simulator: simulator),
-        let png = try? SimulatorScreen.screenshot(udid: booted.udid, to: file)
-      else {
-        draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[H\u{1B}[2K\(device): waiting for \(simulator ?? model) to boot")
-        sleep(1)
+      let booted = (try? SimulatorScreen.booted(model: model, platform: chosen.platform, os: os, simulator: simulator)) ?? []
+      let screens = booted.compactMap { try? SimulatorScreen.screenshot(udid: $0.udid, to: file) }
+      guard !screens.isEmpty, screens.count == booted.count else {
+        if booted.isEmpty {
+          shown = 0
+          draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[H\u{1B}[2K\(device): waiting for \(simulator ?? model) to boot")
+          sleep(1)
+        } else {
+          // A screenshot that did not come in time keeps the last frame.
+          draw("\u{1B}[H\u{1B}[2K\(device): \(simulator ?? model) does not give its screen yet")
+          usleep(500_000)
+        }
         continue
       }
+      if screens.count != shown {
+        draw("\u{1B}_Ga=d,q=2\u{1B}\\\u{1B}[2J")
+        shown = screens.count
+      }
       _ = ioctl(STDOUT_FILENO, TIOCGWINSZ, &size)
-      draw(SimulatorScreen.frame(png: png, header: "\(device) · \(booted.name)", rows: max(Int(size.ws_row) - 1, 1)))
+      let columns = max(Int(size.ws_col), 1)
+      let rows = max(Int(size.ws_row), 2)
+      draw(
+        SimulatorScreen.frame(
+          screens: screens, header: "\(device) · " + booted.map(\.name).joined(separator: ", "), columns: columns,
+          rows: rows - 1,
+          cell: (Int(size.ws_xpixel) / columns, Int(size.ws_ypixel) / rows)))
       usleep(200_000)
     }
   }

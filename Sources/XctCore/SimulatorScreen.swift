@@ -3,31 +3,55 @@ import Foundation
 /// A simulator's screen drawn in a terminal in the Kitty graphics protocol
 /// (https://sw.kovidgoyal.net/kitty/graphics-protocol/), which Kitty, Ghostty and Rex draw: what `xct sim` shows.
 public enum SimulatorScreen {
-  /// The booted simulator of a device an xct tests on, else the first booted one of the device's simulator and its
-  /// copies (`Team iPad 2`): when someone else uses the simulator, xct tests on a copy. nil while none is booted.
-  public static func booted(model: String, platform: Platform, os: String?, simulator: String?) throws -> (udid: String, name: String)? {
+  /// The booted simulators of a device that xct tests on (several with workers), else the first booted one of the
+  /// device's simulator and its copies (`Team iPad 2`): when someone else uses the simulator, xct tests on a copy.
+  /// Empty while none is booted.
+  public static func booted(model: String, platform: Platform, os: String?, simulator: String?) throws -> [(udid: String, name: String)] {
     let booted = try SimulatorCatalog.load().booted(platform: platform, model: model, os: os, simulator: simulator)
-    return booted.first { Locks.isHeldElsewhere("simulator \($0.udid)") } ?? booted.first
+    let tested = booted.filter { Locks.isHeldElsewhere("simulator \($0.udid)") }
+    return tested.isEmpty ? Array(booted.prefix(1)) : tested
   }
 
-  public static func screenshot(udid: String, to file: URL) throws -> Data {
-    _ = try Shell.capture(["simctl", "io", udid, "screenshot", "--type=png", file.path])
-    return try Data(contentsOf: file)
-  }
-
-  /// One frame: the header on the first line, the screen under it `rows` cells high, replacing the last frame.
-  /// `q=2` keeps the terminal from answering on standard input.
-  public static func frame(png: Data, header: String, rows: Int) -> String {
-    let data = png.base64EncodedString()
-    let chunks = stride(from: 0, to: data.count, by: 4096).map { start in
-      let from = data.index(data.startIndex, offsetBy: start)
-      return data[from..<(data.index(from, offsetBy: 4096, limitedBy: data.endIndex) ?? data.endIndex)]
+  /// The screen as a PNG, or nil when simctl does not answer in `timeout` seconds: it can hang on a simulator that is
+  /// still booting.
+  public static func screenshot(udid: String, to file: URL, timeout: TimeInterval = 5) throws -> Data? {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    process.arguments = ["simctl", "io", udid, "screenshot", "--type=png", file.path]
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    let deadline = Date().addingTimeInterval(timeout)
+    while process.isRunning, Date() < deadline { usleep(50_000) }
+    guard !process.isRunning else {
+      process.terminate()
+      return nil
     }
-    var text = "\u{1B}[H\u{1B}[2K\(header)\r\n"
-    for (index, chunk) in chunks.enumerated() {
-      let more = index < chunks.count - 1 ? 1 : 0
-      let keys = index == 0 ? "a=T,f=100,i=1,q=2,r=\(rows),m=\(more)" : "m=\(more)"
-      text += "\u{1B}_G\(keys);\(chunk)\u{1B}\\"
+    return process.terminationStatus == 0 ? try Data(contentsOf: file) : nil
+  }
+
+  /// One frame: the header on the first line, the screens side by side under it in a box of `columns` × `rows` cells,
+  /// each as large as its share of the width and the rows allow; `cell` is a cell's size in pixels. Replaces the last
+  /// frame. `q=2` keeps the terminal from answering on standard input.
+  public static func frame(screens: [Data], header: String, columns: Int, rows: Int, cell: (width: Int, height: Int)) -> String {
+    let share = max(columns / max(screens.count, 1), 1)
+    var text = "\u{1B}[H\u{1B}[2K\(header)"
+    for (index, png) in screens.enumerated() {
+      // A PNG starts with its width and height at bytes 16 and 20.
+      let size = [16, 20].map { at in png.count >= at + 4 ? png[at..<at + 4].reduce(0) { $0 << 8 | Int($1) } : 0 }
+      let rowsAtShare = size[0] > 0 && cell.width > 0 && cell.height > 0 ? (share * cell.width * size[1] + size[0] * cell.height - 1) / (size[0] * cell.height) : rows
+      let fit = rowsAtShare <= rows ? "c=\(share)" : "r=\(rows)"
+      let data = png.base64EncodedString()
+      let chunks = stride(from: 0, to: data.count, by: 4096).map { start in
+        let from = data.index(data.startIndex, offsetBy: start)
+        return data[from..<(data.index(from, offsetBy: 4096, limitedBy: data.endIndex) ?? data.endIndex)]
+      }
+      text += "\u{1B}[2;\(1 + index * share)H"
+      for (number, chunk) in chunks.enumerated() {
+        let more = number < chunks.count - 1 ? 1 : 0
+        let keys = number == 0 ? "a=T,f=100,i=\(index + 1),q=2,C=1,\(fit),m=\(more)" : "m=\(more)"
+        text += "\u{1B}_G\(keys);\(chunk)\u{1B}\\"
+      }
     }
     return text
   }
