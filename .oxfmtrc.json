@@ -1,6 +1,14 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": ["**/*.md", "Sources/**", "Tests/**", "Fixtures/**", "schema/**", "mise.toml"],
+  "ignorePatterns": [
+    "**/*.md",
+    "Sources/**",
+    "Tests/**",
+    "Fixtures/**",
+    "schema/**",
+    "mise.toml",
+    "packages/*/fixtures/**"
+  ],
   "printWidth": 100,
   "tabWidth": 2,
   "useTabs": false,

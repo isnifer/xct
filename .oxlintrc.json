@@ -164,7 +164,7 @@
     "no-underscore-dangle": [
       "error",
       {
-        "allow": ["_tag", "_embedded"]
+        "allow": ["_tag", "_embedded", "_value"]
       }
     ],
     "no-unexpected-multiline": "error",
