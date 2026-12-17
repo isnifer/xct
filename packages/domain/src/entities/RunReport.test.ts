@@ -1,0 +1,107 @@
+import { describe, expect, it } from '@effect/vitest'
+import * as Duration from 'effect/Duration'
+import * as Effect from 'effect/Effect'
+import * as SchemaIssue from 'effect/SchemaIssue'
+import Issue from '#domain/value-objects/Issue'
+import TestId from '#domain/value-objects/TestId'
+import RunReport from './RunReport'
+import TestResult from './TestResult'
+
+const issue = Issue.make({
+  message: 'XCTAssertEqual failed: ("3") is not equal to ("4")',
+  location: null,
+})
+const result = (identifier: string, status: 'passed' | 'failed' | 'skipped') =>
+  TestResult.make({
+    id: TestId.fromIdentifier('SampleTests', identifier),
+    status,
+    duration: Duration.millis(5),
+    issues: status === 'failed' ? [issue] : [],
+    failedAttempts: 0,
+    attachments: [],
+  })
+const passed = result('ArithmeticTests/testAdds()', 'passed')
+const failed = result('ArithmeticTests/testSubtracts()', 'failed')
+const skipped = result('ArithmeticTests/testSkips()', 'skipped')
+const report = {
+  name: 'unit · iphone',
+  scheme: 'Sample',
+  destination: 'iPhone 18 Pro, iOS 27.3',
+  buildDuration: Duration.seconds(20),
+  testDuration: Duration.seconds(3),
+  iteration: null,
+}
+
+describe(RunReport, () => {
+  it.each([
+    {
+      run: { ending: 'tested', tests: [passed, skipped], errors: [], passesWithNoTests: false },
+      outcome: 'passed',
+      case: 'every test passed or was skipped',
+    },
+    {
+      run: { ending: 'tested', tests: [passed, failed], errors: [], passesWithNoTests: false },
+      outcome: 'failed',
+      case: 'a test failed',
+    },
+    {
+      run: { ending: 'tested', tests: [passed], errors: [issue], passesWithNoTests: false },
+      outcome: 'failed',
+      case: 'its tests passed, but the test runner crashed',
+    },
+    {
+      run: { ending: 'tested', tests: [], errors: [], passesWithNoTests: false },
+      outcome: 'noTests',
+      case: 'no test ran',
+    },
+    {
+      run: { ending: 'tested', tests: [], errors: [], passesWithNoTests: true },
+      outcome: 'passed',
+      case: 'no test ran in a run that allows it',
+    },
+    {
+      run: { ending: 'buildFailed', tests: [], errors: [issue], passesWithNoTests: false },
+      outcome: 'buildFailed',
+      case: 'its build failed',
+    },
+    {
+      run: { ending: 'interrupted', tests: [failed], errors: [], passesWithNoTests: false },
+      outcome: 'interrupted',
+      case: 'it was interrupted after a test failed',
+    },
+  ] as const)('ends $outcome when $case', ({ run, outcome }) => {
+    expect(RunReport.make({ ...report, ...run }).outcome).toBe(outcome)
+  })
+
+  it('counts its tests by status', () => {
+    const run = RunReport.make({
+      ...report,
+      ending: 'tested',
+      tests: [passed, failed, skipped, result('ArithmeticTests/testMultiplies()', 'passed')],
+      errors: [],
+      passesWithNoTests: false,
+    })
+
+    expect([run.count('passed'), run.count('failed'), run.count('skipped')]).toStrictEqual([
+      2, 1, 1,
+    ])
+  })
+
+  it.effect.each([
+    { run: { ending: 'buildFailed', tests: [], errors: [] }, refusal: 'a failed build says why' },
+    {
+      run: { ending: 'buildFailed', tests: [passed], errors: [issue] },
+      refusal: 'a run whose build failed ran no tests',
+    },
+  ] as const)(
+    'refuses $run.ending with $run.tests.length tests and $run.errors.length errors: $refusal',
+    ({ run, refusal }) =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(
+          RunReport.makeEffect({ ...report, ...run, passesWithNoTests: false }),
+        )
+
+        expect(SchemaIssue.makeFormatterDefault()(failure)).toBe(refusal)
+      }),
+  )
+})
