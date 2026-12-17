@@ -1,0 +1,49 @@
+# Running tests
+
+```sh
+xct                               # every run on its Macs and simulators
+xct --run ui --device ipad        # some runs, some devices, physical ones included; repeat for more
+xct --run tv --physical           # also on the physical devices of the chosen runs
+xct Login Checkout/testPays       # only the tests whose Target/Suite/test() contains one of these
+xct --pass-with-no-tests Login    # exit 0 when no test matches
+xct --reporter verbose            # a line per test as it finishes, instead of a line per suite
+xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
+xct --help                        # every flag
+```
+
+## Report
+
+Each suite gets a line when its run ends: `✓` or `×`, the run and device, the counts and the duration. Under a failed
+suite come its failed tests, and under a passing one its slow tests, those over the run's `slowTestThreshold`. Then
+every failure with its message, the line it failed on and what Xcode attached to it; the log of the run; and the counts
+of all runs: passed, failed, flaky, skipped and the duration split into build and tests.
+
+## Several devices at once
+
+Devices test at once, each in its own lane, and a lane makes its device's runs in the order of the configuration. The
+builds of one xct take turns, since xcodebuild already uses every core; the tests overlap. Simulators stay booted
+between the runs of one xct and go down when it ends; watch mode keeps them up.
+
+## Watch mode
+
+`xct watch` runs the chosen tests, then again on every file change. Between runs it waits for a key:
+
+- `a`: every chosen test;
+- `f`: only the tests that failed;
+- `u`: again, rewriting the snapshots that do not match;
+- `q`: quit.
+
+## Ctrl-C
+
+The first Ctrl-C stops xcodebuild the way Xcode does, reports what ran and exits with 130; xcodebuild can take up to
+about 30 seconds to cancel its test session. A second Ctrl-C quits at once.
+
+## Exit status
+
+- `0`: every test passed.
+- `1`: a test failed, no test matched the filters, or the command line is wrong.
+- `2`: the build failed.
+- `78`: the configuration is wrong, or this Mac lacks what it names.
+- `130`: interrupted with Ctrl-C.
+
+With several runs or devices the worst status wins.
