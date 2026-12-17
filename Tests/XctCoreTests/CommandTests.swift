@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import XctCore
@@ -265,6 +266,12 @@ struct CommandTests {
     process.standardOutput = output
     process.standardError = errors
     try process.run()
+    // Read standard output while xct runs: a pipe nobody reads blocks xct once its buffer is full.
+    let printed = Mutex(Data())
+    output.fileHandleForReading.readabilityHandler = { handle in
+      let data = handle.availableData
+      printed.withLock { $0 += data }
+    }
     func waitForPrompt() {
       var seen = ""
       while !seen.contains("waiting for file changes") {
@@ -276,9 +283,10 @@ struct CommandTests {
     waitForPrompt()
     input.fileHandleForWriting.write(Data("q".utf8))
     process.waitUntilExit()
-    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    output.fileHandleForReading.readabilityHandler = nil
+    let text = String(decoding: printed.withLock { $0 } + output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     #expect(process.terminationStatus == 0)
-    #expect(text.components(separatedBy: " Tests     2 failed").count == 3)
+    #expect(text.components(separatedBy: " Tests     2 failed").count == 3, "\(text)")
     #expect(text.contains(" Tests     2 failed | 0 passed (2)"))
   }
 
