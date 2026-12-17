@@ -6,6 +6,7 @@ import RunnerStopped from '@xct/application/responses/RunnerStopped'
 import Issue from '@xct/domain/value-objects/Issue'
 import SourceLocation from '@xct/domain/value-objects/SourceLocation'
 import TestAttempt from '@xct/domain/value-objects/TestAttempt'
+import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
@@ -18,7 +19,16 @@ const FIXTURES = `${import.meta.dirname}/../../../../Fixtures`
 const BUILD_AND_TEST_TIMEOUT = 600_000
 const isOff = Bun.env.XCT_INTEGRATION === undefined
 
-const runFixture = (fixture: string, scheme: string) =>
+type Stop = 'never' | 'atOnce' | 'atFirstAttempt'
+
+const runFixture = (
+  fixture: string,
+  scheme: string,
+  {
+    testEnvironment = {},
+    stop = 'never',
+  }: { testEnvironment?: Record<string, string>; stop?: Stop } = {},
+) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
     const artifacts = yield* fileSystem.makeTempDirectoryScoped()
@@ -31,16 +41,30 @@ const runFixture = (fixture: string, scheme: string) =>
         ),
       ),
     )
+    const firstAttempt = yield* Deferred.make<void>()
+    const stops: Record<Stop, Effect.Effect<void>> = {
+      never: Effect.never,
+      atOnce: Effect.void,
+      atFirstAttempt: Deferred.await(firstAttempt),
+    }
     const output = yield* Stream.runCollect(
-      runner.run(
-        RunTestsRequest.make({
-          name: fixture,
-          scheme,
-          destination: 'platform=macOS',
-          passesWithNoTests: false,
-          iteration: null,
-        }),
-      ),
+      runner
+        .run(
+          RunTestsRequest.make({
+            name: fixture,
+            scheme,
+            destination: 'platform=macOS',
+            passesWithNoTests: false,
+            iteration: null,
+            testEnvironment,
+          }),
+          stops[stop],
+        )
+        .pipe(
+          Stream.tap(event =>
+            event instanceof TestAttempt ? Deferred.succeed(firstAttempt, undefined) : Effect.void,
+          ),
+        ),
     )
     const stopped = output.at(-1)
 
@@ -134,6 +158,39 @@ layer(BunServices.layer, { excludeTestServices: true })(
               }),
             ],
           ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'stops a build that is asked to stop as interrupted, with no tests',
+      () =>
+        Effect.gen(function* () {
+          const { progress, stopped } = yield* runFixture('Sample', 'Sample', { stop: 'atOnce' })
+
+          expect([progress, stopped.ending, stopped.tests, stopped.errors]).toStrictEqual([
+            [],
+            'interrupted',
+            [],
+            [],
+          ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'stops tests that are asked to stop as interrupted, with the results of the tests that ran',
+      () =>
+        Effect.gen(function* () {
+          const { progress, stopped } = yield* runFixture('Sample', 'Sample', {
+            testEnvironment: { SAMPLE_SLOW: '120' },
+            stop: 'atFirstAttempt',
+          })
+          const results = stopped.tests.map(test => `${test.id.toString()} ${test.status}`)
+
+          expect([stopped.ending, progress.length > 0]).toStrictEqual(['interrupted', true])
+          expect(results).toContain('SampleTests/ArithmeticTests/testAdds() passed')
+          expect(results).not.toContain('SampleTests/ArithmeticTests/testTakesTime() passed')
         }),
       BUILD_AND_TEST_TIMEOUT,
     )

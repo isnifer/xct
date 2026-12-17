@@ -15,8 +15,8 @@ type XcodebuildInvocation = {
 }
 
 /**
- * Starts xcodebuild with its whole output in the log. Its `exitCode` waits for xcodebuild to exit and the log to hold all
- * of its output. Closing the scope interrupts xcodebuild the way Ctrl-C does, so it still writes its result bundle.
+ * Starts xcodebuild with its whole output in the log. Its `exitStatus` waits for xcodebuild to exit and the log to hold all
+ * of its output; `interrupt` stops it the way Ctrl-C does, the tests it runs included. Closing the scope interrupts xcodebuild the way Ctrl-C does, so it still writes its result bundle.
  */
 const startXcodebuild = Effect.fn('startXcodebuild')(function* (invocation: XcodebuildInvocation) {
   const spawner = yield* ChildProcessSpawner
@@ -35,7 +35,10 @@ const startXcodebuild = Effect.fn('startXcodebuild')(function* (invocation: Xcod
     Effect.forkScoped,
   )
 
-  return { exitCode: Fiber.join(logged).pipe(Effect.andThen(xcodebuild.exitCode)) }
+  return {
+    exitStatus: Fiber.join(logged).pipe(Effect.andThen(xcodebuild.exitStatus)),
+    interrupt: xcodebuild.kill({ killSignal: 'SIGINT' }),
+  }
 })
 
 export default startXcodebuild

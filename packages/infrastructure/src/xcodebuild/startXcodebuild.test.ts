@@ -8,7 +8,7 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import startXcodebuild from './startXcodebuild'
 
 layer(BunServices.layer)('starting xcodebuild', it => {
-  it.effect('gives the exit code once the log holds all xcodebuild printed', () =>
+  it.effect('gives the exit status once the log holds all xcodebuild printed', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem
       const directory = yield* fileSystem.makeTempDirectoryScoped()
@@ -21,16 +21,16 @@ layer(BunServices.layer)('starting xcodebuild', it => {
         testEnvironment: {},
       })
 
-      const exitCode = yield* xcodebuild.exitCode
+      const exitStatus = yield* xcodebuild.exitStatus
 
       expect([
-        exitCode,
+        exitStatus,
         (yield* fileSystem.readFileString(log)).startsWith('Xcode '),
-      ]).toStrictEqual([0, true])
+      ]).toStrictEqual([{ _tag: 'Exited', code: 0 }, true])
     }),
   )
 
-  it.effect('gives the exit code of a failed xcodebuild, with its error in the log', () =>
+  it.effect('gives the exit status of a failed xcodebuild, with its error in the log', () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem
       const directory = yield* fileSystem.makeTempDirectoryScoped()
@@ -43,9 +43,9 @@ layer(BunServices.layer)('starting xcodebuild', it => {
         testEnvironment: {},
       })
 
-      const exitCode = yield* xcodebuild.exitCode
+      const exitStatus = yield* xcodebuild.exitStatus
 
-      expect(exitCode).toBe(66)
+      expect(exitStatus).toStrictEqual({ _tag: 'Exited', code: 66 })
       expect(yield* fileSystem.readFileString(log)).toContain(
         'does not contain an Xcode project, workspace or package.',
       )

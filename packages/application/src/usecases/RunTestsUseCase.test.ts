@@ -32,6 +32,7 @@ const request = RunTestsRequest.make({
   destination: 'iPhone 18 Pro, iOS 27.3',
   passesWithNoTests: false,
   iteration: null,
+  testEnvironment: {},
 })
 const adds = attempt('ArithmeticTests/testAdds()', 'passed')
 const subtractsFails = attempt('ArithmeticTests/testSubtracts()', 'failed')
@@ -69,7 +70,7 @@ const runTests = (outputs: ReadonlyArray<TestAttempt | LiveProgressLost | Runner
   const ran = Effect.gen(function* () {
     const useCase = yield* RunTestsUseCase
 
-    return yield* useCase.execute(request)
+    return yield* useCase.execute(request, Effect.never)
   }).pipe(
     Effect.provide(
       RunTestsUseCase.layer.pipe(

@@ -11,4 +11,6 @@ export default class RunTestsRequest extends Schema.Class<
   destination: Schema.NonEmptyString,
   passesWithNoTests: Schema.Boolean,
   iteration: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  /** Variables the tests read from their environment. */
+  testEnvironment: Schema.Record(Schema.String, Schema.String),
 }) {}

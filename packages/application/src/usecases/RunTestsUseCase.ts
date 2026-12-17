@@ -11,7 +11,12 @@ import RunEvents from '#application/services/RunEvents'
 
 export default class RunTestsUseCase extends Context.Service<
   RunTestsUseCase,
-  { readonly execute: (request: RunTestsRequest) => Effect.Effect<RunReport> }
+  {
+    readonly execute: (
+      request: RunTestsRequest,
+      stop: Effect.Effect<void>,
+    ) => Effect.Effect<RunReport>
+  }
 >()('@xct/application/usecases/RunTestsUseCase') {
   static readonly layer = Layer.effect(
     RunTestsUseCase,
@@ -20,9 +25,12 @@ export default class RunTestsUseCase extends Context.Service<
       const events = yield* RunEvents
 
       return RunTestsUseCase.of({
-        execute: Effect.fn('RunTestsUseCase.execute')(function* (request: RunTestsRequest) {
+        execute: Effect.fn('RunTestsUseCase.execute')(function* (
+          request: RunTestsRequest,
+          stop: Effect.Effect<void>,
+        ) {
           const ended = yield* Stream.runFoldEffect(
-            runner.run(request),
+            runner.run(request, stop),
             (): Run | RunReport => Run.make({ ...request, attempts: [] }),
             (state, output) =>
               state instanceof RunReport

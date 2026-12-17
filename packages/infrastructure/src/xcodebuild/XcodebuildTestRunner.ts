@@ -30,7 +30,8 @@ const decodeTestResults = Schema.decodeEffect(Schema.fromJsonString(TestResults)
 
 /**
  * Builds a scheme for testing, then runs its tests without building: each attempt as the result stream reports it,
- * then the results the result bundle holds once xcodebuild exits. A failed build stops with the errors of its bundle.
+ * then the results the result bundle holds once xcodebuild exits. A failed build stops with the errors of its bundle; a
+ * stop interrupts xcodebuild like Ctrl-C and still gives the results of the tests that ran.
  */
 const XcodebuildTestRunner = Layer.effect(
   TestRunner,
@@ -41,7 +42,7 @@ const XcodebuildTestRunner = Layer.effect(
     const services = yield* Effect.context<FileSystem.FileSystem | ChildProcessSpawner>()
 
     return TestRunner.of({
-      run: request =>
+      run: (request, stop) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const artifacts = `${project.artifacts}/${request.name}`
@@ -61,6 +62,11 @@ const XcodebuildTestRunner = Layer.effect(
             yield* fileSystem.remove(buildBundle, { recursive: true, force: true })
             yield* fileSystem.remove(bundle, { recursive: true, force: true })
             yield* fileSystem.writeFileString(stream, '')
+            const stopRequested = yield* Deferred.make<void>()
+            yield* stop.pipe(
+              Effect.andThen(Deferred.succeed(stopRequested, undefined)),
+              Effect.forkScoped,
+            )
 
             const build = yield* startXcodebuild({
               arguments: ['build-for-testing', ...target, '-resultBundlePath', buildBundle],
@@ -68,8 +74,24 @@ const XcodebuildTestRunner = Layer.effect(
               log: buildLog,
               testEnvironment: {},
             })
-            const [buildDuration, buildExitCode] = yield* Effect.timed(build.exitCode)
-            if (buildExitCode !== 0) {
+            const interruptingBuild = yield* Deferred.await(stopRequested).pipe(
+              Effect.andThen(build.interrupt),
+              Effect.forkScoped,
+            )
+            const [buildDuration, buildStatus] = yield* Effect.timed(build.exitStatus)
+            yield* Fiber.interrupt(interruptingBuild)
+            if (yield* Deferred.isDone(stopRequested)) {
+              return Stream.make(
+                RunnerStopped.make({
+                  ending: 'interrupted',
+                  buildDuration,
+                  testDuration: Duration.zero,
+                  tests: [],
+                  errors: [],
+                }),
+              )
+            }
+            if (buildStatus._tag === 'Signaled' || buildStatus.code !== 0) {
               const bundleErrors = yield* decodeBuildErrors(
                 yield* spawner.string(
                   ChildProcess.make('xcrun', [
@@ -109,16 +131,21 @@ const XcodebuildTestRunner = Layer.effect(
               ],
               directory: project.directory,
               log: `${artifacts}/test.log`,
-              testEnvironment: {},
+              testEnvironment: request.testEnvironment,
             })
+            const interruptingTests = yield* Deferred.await(stopRequested).pipe(
+              Effect.andThen(xcodebuild.interrupt),
+              Effect.forkScoped,
+            )
             const exited = yield* Deferred.make<void>()
-            const exit = yield* Effect.timed(xcodebuild.exitCode).pipe(
+            const exit = yield* Effect.timed(xcodebuild.exitStatus).pipe(
               Effect.ensuring(Deferred.succeed(exited, undefined)),
               Effect.forkScoped,
             )
 
             const stopped = Effect.gen(function* () {
               const [testDuration] = yield* Fiber.join(exit)
+              yield* Fiber.interrupt(interruptingTests)
               const tests = yield* decodeTestResults(
                 yield* spawner.string(
                   ChildProcess.make('xcrun', [
@@ -135,7 +162,7 @@ const XcodebuildTestRunner = Layer.effect(
               )
 
               return RunnerStopped.make({
-                ending: 'tested',
+                ending: (yield* Deferred.isDone(stopRequested)) ? 'interrupted' : 'tested',
                 buildDuration,
                 testDuration,
                 tests,
