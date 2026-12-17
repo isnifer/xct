@@ -15,7 +15,8 @@ The command line, `apps/cli/src/xct.ts`, has the filters, the arguments after `-
 
 - `--bail`, `--retry`, `--repeat`, `--iterations`, `--last-failed`, `--update`, `--coverage`;
 - the snapshots swift-snapshot-testing writes: a test that records one counts as passed, and the Snapshots line;
-- the subcommands `list`, `sim`, `doctor` and `init`, and Rex panes in `watch`.
+- the subcommands `list`, `doctor` and `init`;
+- the run's state on the terminal's tab in Rex's Program Status Protocol (OSC 7501), as the Swift xct reports it.
 
 ## Acceptance criteria
 

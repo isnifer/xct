@@ -52,6 +52,42 @@ layer(BunServices.layer, { excludeTestServices: true })('ProcessLocks', it => {
   )
 
   it.effect.skipIf(isOff)(
+    'says a lock is held elsewhere only while another process holds it, and leaves it free',
+    () =>
+      inTemporaryDirectory(directory =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem
+          const spawner = yield* ChildProcessSpawner
+          const locks = yield* ProcessLocks
+          yield* fileSystem.makeDirectory(`${directory}/locks`)
+          yield* fileSystem.writeFileString(`${directory}/locks/simulator-C.lock`, '')
+          yield* fileSystem.writeFileString(
+            `${directory}/hold.ts`,
+            [
+              "import { dlopen, FFIType } from 'bun:ffi'",
+              "import { openSync } from 'node:fs'",
+              "const libc = dlopen('/usr/lib/libSystem.B.dylib', { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } })",
+              `libc.symbols.flock(openSync('${directory}/locks/simulator-B.lock', 'a+'), 6)`,
+              "console.log('held')",
+              'await Bun.sleep(60_000)',
+            ].join('\n'),
+          )
+          const holder = yield* spawner.spawn(ChildProcess.make('bun', [`${directory}/hold.ts`]))
+          yield* Stream.runHead(Stream.splitLines(Stream.decodeText(holder.stdout)))
+          yield* locks.acquire('simulator A')
+
+          expect([
+            yield* locks.isHeldElsewhere('simulator A'),
+            yield* locks.isHeldElsewhere('simulator B'),
+            yield* locks.isHeldElsewhere('simulator C'),
+            yield* locks.isHeldElsewhere('simulator D'),
+            yield* locks.acquire('simulator C'),
+          ]).toStrictEqual([false, true, false, false, true])
+        }),
+      ),
+  )
+
+  it.effect.skipIf(isOff)(
     'says a simulator marked taken was left behind until it is unmarked',
     () =>
       inTemporaryDirectory(() =>

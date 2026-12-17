@@ -6,11 +6,10 @@ import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
-import * as Schema from 'effect/Schema'
 import ProcessLocks from '#infrastructure/locks/ProcessLocks'
 import captureCommand from '#infrastructure/process/captureCommand'
 import chooseSimulator from '#infrastructure/simulators/chooseSimulator'
-import SimulatorCatalog from '#infrastructure/simulators/SimulatorCatalog'
+import loadSimulatorCatalog from '#infrastructure/simulators/loadSimulatorCatalog'
 
 /** The files iOS keeps its effective restrictions in, inside a simulator's data; they exist after its first boot. */
 const RESTRICTION_FILES = [
@@ -37,8 +36,6 @@ const STATUS_BAR_FLAGS = [
 const REDUCE_MOTION_CHECKS_AFTER_BOOT = 5
 const REDUCE_MOTION_CHECK_INTERVAL = Duration.seconds(1)
 const REDUCE_MOTION_MOST_CHECKS = 30
-const decodeCatalog = Schema.decodeUnknownEffect(Schema.fromJsonString(SimulatorCatalog))
-
 /** Simulators found or created with `simctl`, locked against other xct processes, set up as their device says. */
 const SimctlSimulatorPool = Layer.effect(
   SimulatorPool,
@@ -56,10 +53,7 @@ const SimctlSimulatorPool = Layer.effect(
         ),
       )
     const simctl = (...args: ReadonlyArray<string>) => run('xcrun', ['simctl', ...args])
-    const loadCatalog = simctl('list', '-j', 'devices', 'runtimes').pipe(
-      Effect.flatMap(decodeCatalog),
-      Effect.orDie,
-    )
+    const loadCatalog = Effect.provideService(loadSimulatorCatalog, ChildProcessSpawner, spawner)
 
     const applySettings = Effect.fn('SimctlSimulatorPool.applySettings')(function* (
       udid: string,

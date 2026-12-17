@@ -1,6 +1,7 @@
 import Run from '@xct/domain/entities/Run'
 import RunReport from '@xct/domain/entities/RunReport'
 import SimulatorCopyTaken from '@xct/domain/events/SimulatorCopyTaken'
+import SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import Destination from '@xct/domain/value-objects/Destination'
 import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import * as Context from 'effect/Context'
@@ -134,15 +135,22 @@ export default class RunTestsUseCase extends Context.Service<
           })
         }
         const reserved = yield* simulators.reserve(device, taken)
-        if (reserved.copyOf !== null && taken.length === 0) {
-          yield* events.publishAll([
-            SimulatorCopyTaken.make({
-              device: device.name,
-              simulator: reserved.copyOf,
-              copy: reserved.name,
-            }),
-          ])
-        }
+        yield* events.publishAll([
+          ...(reserved.copyOf !== null && taken.length === 0
+            ? [
+                SimulatorCopyTaken.make({
+                  device: device.name,
+                  simulator: reserved.copyOf,
+                  copy: reserved.name,
+                }),
+              ]
+            : []),
+          SimulatorReserved.make({
+            device: device.name,
+            simulator: reserved.name,
+            worker: taken.length + 1,
+          }),
+        ])
         taken.push(reserved.udid)
         return reserved.destination
       })

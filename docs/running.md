@@ -7,6 +7,7 @@ xct --run tv --physical           # also on the physical devices of the chosen r
 xct Login Checkout/testPays       # only the tests whose Target/Suite/test() contains one of these
 xct --pass-with-no-tests Login    # exit 0 when no test matches
 xct --reporter verbose            # a line per test as it finishes, instead of a line per suite
+xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag
 ```
@@ -32,6 +33,15 @@ between the runs of one xct and go down when it ends; watch mode keeps them up.
 - `f`: only the tests that failed;
 - `u`: again, rewriting the snapshots that do not match;
 - `q`: quit.
+
+## Simulator screens and Rex
+
+`xct sim <device>` draws the screen of the device's simulator in the Kitty graphics protocol, which Kitty, Ghostty and
+[Rex](https://www.superlogical.com/rex) draw, whole and centered in the terminal: the simulator an xct tests on, and a
+waiting line while none is booted. A run with workers tests on several copies: `--worker 2` shows the second.
+
+In Rex, `xct watch` opens a pane next to itself with `xct sim` for each simulator it tests on, one per worker, and closes
+them when it quits.
 
 ## Ctrl-C
 

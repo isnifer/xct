@@ -2,6 +2,7 @@ import * as Schema from 'effect/Schema'
 import LiveProgressLost from './LiveProgressLost'
 import RunFinished from './RunFinished'
 import SimulatorCopyTaken from './SimulatorCopyTaken'
+import SimulatorReserved from './SimulatorReserved'
 import TestAttempted from './TestAttempted'
 
 const RunEvent = Schema.Union([
@@ -9,6 +10,7 @@ const RunEvent = Schema.Union([
   LiveProgressLost,
   RunFinished,
   SimulatorCopyTaken,
+  SimulatorReserved,
 ]).annotate({
   identifier: 'RunEvent',
 })

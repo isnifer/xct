@@ -5,6 +5,7 @@ import LiveProgressLost from '@xct/domain/events/LiveProgressLost'
 import type RunEvent from '@xct/domain/events/RunEvent'
 import RunFinished from '@xct/domain/events/RunFinished'
 import SimulatorCopyTaken from '@xct/domain/events/SimulatorCopyTaken'
+import SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import TestAttempted from '@xct/domain/events/TestAttempted'
 import Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
@@ -397,6 +398,27 @@ describe(RunTestsUseCase, () => {
           [['id=phone-1'], ['id=phone-1', 'id=phone-2', 'id=phone-3'], ['id=phone-1']],
         ])
       }),
+  )
+
+  it.effect('tells which simulator each worker of a device tests on, once per simulator', () =>
+    Effect.gen(function* () {
+      const { ran, published } = runTests([stopped], {
+        config: {
+          simulators: { phone: { platform: 'iOS', model: 'iPhone 18 Pro' } },
+          runs: [
+            { name: 'unit', scheme: 'App', devices: ['phone'] },
+            { name: 'ui', scheme: 'App', devices: ['phone'], workers: 2 },
+          ],
+        },
+      })
+
+      yield* ran
+
+      expect(published.filter(event => event._tag === 'SimulatorReserved')).toStrictEqual([
+        SimulatorReserved.make({ device: 'phone', simulator: 'iPhone 18 Pro', worker: 1 }),
+        SimulatorReserved.make({ device: 'phone', simulator: 'iPhone 18 Pro 2', worker: 2 }),
+      ])
+    }),
   )
 
   it.effect(

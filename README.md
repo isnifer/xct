@@ -49,7 +49,8 @@ Sample.add(1, 1) → 2
 - **Simulators set up for you.** xct finds or creates each simulator, applies its settings (keyboard, status bar,
   Reduce Motion, appearance) before every run and shuts it down at the end.
 - **Fast.** `workers` splits a run's suites between copies of a simulator by the durations of the last run.
-- **Watch mode.** `xct watch` runs the tests again on every file change.
+- **Watch mode.** `xct watch` runs the tests again on every file change; in [Rex](https://www.superlogical.com/rex) it
+  shows the screen of each simulator in a pane next to itself.
 
 ## Install
 

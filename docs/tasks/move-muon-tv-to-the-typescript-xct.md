@@ -9,13 +9,11 @@ area: apps/cli, packages
 
 ## Decisions
 
-- 2026-12-17: Rex comes next, as one of the surfaces the runs stream to: the screen of the device and the log, with the panes the Swift xct opens.
-- 2026-12-17: after Rex a full test run, and then the Swift xct is dropped.
+- 2026-12-17: a full test run, and then the Swift xct is dropped.
 
 ## Steps
 
-1. Rex panes, as the Swift xct has them.
-2. A full test run of xct and of muon-tv, then the Swift sources, their CI and their docs leave the repository.
+1. A full test run of xct and of muon-tv, then the Swift sources, their CI and their docs leave the repository.
 
 ## Acceptance criteria
 

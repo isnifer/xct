@@ -20,6 +20,8 @@ export default class ProcessLocks extends Context.Service<
     /** Takes the lock named `key`, or says another process holds it; a lock this process holds is taken again. */
     readonly acquire: (key: string) => Effect.Effect<boolean>
     readonly holds: (key: string) => Effect.Effect<boolean>
+    /** Another process holds the lock named `key`; closing the file frees the lock this check takes. */
+    readonly isHeldElsewhere: (key: string) => Effect.Effect<boolean>
     readonly markTaken: (udid: string) => Effect.Effect<void>
     readonly unmarkTaken: (udid: string) => Effect.Effect<void>
     readonly isLeftBehind: (udid: string) => Effect.Effect<boolean>
@@ -40,12 +42,14 @@ export default class ProcessLocks extends Context.Service<
         const locks = `${directory}/locks`
         const taken = `${directory}/taken-simulators`
 
+        const fileOf = (key: string) => `${locks}/${key.replaceAll(/[^\p{L}\p{N}]/gu, '-')}.lock`
+
         return ProcessLocks.of({
           acquire: Effect.fn('ProcessLocks.acquire')(function* (key: string) {
             if (held.has(key)) {
               return true
             }
-            const file = `${locks}/${key.replaceAll(/[^\p{L}\p{N}]/gu, '-')}.lock`
+            const file = fileOf(key)
             yield* fileSystem
               .makeDirectory(locks, { recursive: true })
               .pipe(
@@ -64,6 +68,19 @@ export default class ProcessLocks extends Context.Service<
             return locked
           }),
           holds: key => Effect.sync(() => held.has(key)),
+          isHeldElsewhere: key =>
+            Effect.sync(() => {
+              if (held.has(key)) {
+                return false
+              }
+              const descriptor = libc.symbols.open(Buffer.from(`${fileOf(key)}\0`), O_RDWR)
+              if (descriptor < 0) {
+                return false
+              }
+              const heldElsewhere = libc.symbols.flock(descriptor, LOCK_EXCLUSIVE_AT_ONCE) !== 0
+              libc.symbols.close(descriptor)
+              return heldElsewhere
+            }),
           markTaken: udid =>
             fileSystem
               .makeDirectory(taken, { recursive: true })

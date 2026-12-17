@@ -3,14 +3,32 @@ import { homedir } from 'node:os'
 import { styleText } from 'node:util'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import defineConfig from '@xct/application/config/defineConfig'
+import type NoScheme from '@xct/application/errors/NoScheme'
+import type NotASimulatorDevice from '@xct/application/errors/NotASimulatorDevice'
+import type NothingToTest from '@xct/application/errors/NothingToTest'
+import type NotPortedYet from '@xct/application/errors/NotPortedYet'
+import type SchemesUnreadable from '@xct/application/errors/SchemesUnreadable'
+import type SeveralSchemes from '@xct/application/errors/SeveralSchemes'
+import type SimulatorModelMissing from '@xct/application/errors/SimulatorModelMissing'
+import type SimulatorRuntimeMissing from '@xct/application/errors/SimulatorRuntimeMissing'
+import type UnknownDevice from '@xct/application/errors/UnknownDevice'
+import type UnknownRun from '@xct/application/errors/UnknownRun'
+import type XctConfigInvalid from '@xct/application/errors/XctConfigInvalid'
+import type XctConfigNotFound from '@xct/application/errors/XctConfigNotFound'
+import type XctConfigUnreadable from '@xct/application/errors/XctConfigUnreadable'
 import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
+import ShowSimulatorScreenRequest from '@xct/application/requests/ShowSimulatorScreenRequest'
 import RunEvents from '@xct/application/services/RunEvents'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
+import ShowSimulatorScreenUseCase from '@xct/application/usecases/ShowSimulatorScreenUseCase'
 import type RunReport from '@xct/domain/entities/RunReport'
+import type SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import RunOutcomeSeverity from '@xct/domain/value-objects/RunOutcomeSeverity'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
+import captureCommand from '@xct/infrastructure/process/captureCommand'
 import SimctlSimulatorPool from '@xct/infrastructure/simulators/SimctlSimulatorPool'
+import SimctlSimulatorScreens from '@xct/infrastructure/simulators/SimctlSimulatorScreens'
 import XcodebuildArtifacts from '@xct/infrastructure/xcodebuild/XcodebuildArtifacts'
 import XcodebuildSchemeCatalog from '@xct/infrastructure/xcodebuild/XcodebuildSchemeCatalog'
 import XcodebuildTestRunner from '@xct/infrastructure/xcodebuild/XcodebuildTestRunner'
@@ -25,6 +43,8 @@ import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
 import * as Order from 'effect/Order'
 import * as Path from 'effect/Path'
+import * as ChildProcess from 'effect/process/ChildProcess'
+import type { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Queue from 'effect/Queue'
 import * as Runtime from 'effect/Runtime'
 import * as Stream from 'effect/Stream'
@@ -35,6 +55,9 @@ import formatRunReport from '#cli/report/formatRunReport'
 import formatRunsSummary from '#cli/report/formatRunsSummary'
 import formatSuites from '#cli/report/formatSuites'
 import trackProgress from '#cli/report/trackProgress'
+import openSimulatorPane from '#cli/rex/openSimulatorPane'
+import formatScreenFrame from '#cli/sim/formatScreenFrame'
+import readTerminalSize from '#cli/sim/readTerminalSize'
 import isIgnoredPath from '#cli/watch/isIgnoredPath'
 import packageJson from '../package.json' with { type: 'json' }
 
@@ -42,6 +65,17 @@ const XCT_CACHES = `${homedir()}/Library/Caches/xct`
 const PROGRESS_QUIET_TIME = Duration.seconds(15)
 const CTRL_C = '\u0003'
 const CLEAR_SCREEN = '\u001B[2J\u001B[H'
+const HOME_AND_CLEAR_LINE = '\u001B[H\u001B[2K'
+const DELETE_IMAGES = '\u001B_Ga=d,q=2\u001B\\'
+const HIDE_CURSOR = '\u001B[?25l'
+const SHOW_CURSOR = '\u001B[?25h'
+const NOT_BOOTED_RECHECK = Duration.seconds(1)
+const NO_SCREEN_RECHECK = Duration.millis(500)
+const NEXT_FRAME = Duration.millis(200)
+/** How this xct starts itself again: the compiled binary alone, or bun with the script in development. */
+const XCT_ITSELF = Bun.main.startsWith('/$bunfs/')
+  ? [process.execPath]
+  : [process.execPath, Bun.main]
 const stopRequested = Promise.withResolvers<void>()
 const commandLine = process.argv.slice(2)
 const endOfOptions = commandLine.indexOf('--')
@@ -82,9 +116,83 @@ const selection = {
   ),
 }
 
+/** What xct says when it cannot do what the command line asks, as it is. */
+const refuse = (
+  error:
+    | XctConfigNotFound
+    | XctConfigUnreadable
+    | XctConfigInvalid
+    | UnknownRun
+    | UnknownDevice
+    | NothingToTest
+    | SchemesUnreadable
+    | NoScheme
+    | SeveralSchemes
+    | SimulatorRuntimeMissing
+    | SimulatorModelMissing
+    | NotPortedYet
+    | NotASimulatorDevice,
+) =>
+  Match.valueTags(error, {
+    XctConfigNotFound: ({ start }) =>
+      new RunRefused({
+        reason: `no xct.config.ts in ${start} or above; it names the devices and runs`,
+      }),
+    XctConfigUnreadable: ({ file, reason }) =>
+      new RunRefused({ reason: `cannot read ${file}: ${reason}` }),
+    XctConfigInvalid: ({ file, problems }) =>
+      new RunRefused({
+        reason: [
+          `${file} is not a valid configuration:`,
+          ...problems.map(problem => `  ${problem}`),
+        ].join('\n'),
+      }),
+    UnknownRun: ({ run, runs: known }) =>
+      new RunRefused({ reason: `no run "${run}"; runs: ${known.join(', ')}` }),
+    UnknownDevice: ({ device, devices: known }) =>
+      new RunRefused({ reason: `no device "${device}"; devices: ${known.join(', ')}` }),
+    NothingToTest: ({ devices: chosen }) =>
+      new RunRefused({
+        reason:
+          chosen.length === 0
+            ? 'the chosen runs test only on physical devices: name them with --device, or add --physical'
+            : `no chosen run tests on ${chosen.join(', ')}`,
+      }),
+    SchemesUnreadable: ({ directory: where, reason }) =>
+      new RunRefused({ reason: `cannot list the schemes in ${where}: ${reason}` }),
+    NoScheme: ({ run, directory: where }) =>
+      new RunRefused({
+        reason: `run "${run}" names no scheme, and ${where} has none: set its project, workspace or package to where the tests are`,
+      }),
+    SeveralSchemes: ({ run, schemes }) =>
+      new RunRefused({
+        reason: `run "${run}" names no scheme; name one of ${schemes.join(', ')}`,
+      }),
+    SimulatorRuntimeMissing: ({ platform, os, installed }) =>
+      new RunRefused({
+        reason:
+          os === null
+            ? `no ${platform} simulator runtime is installed; install one with xcodebuild -downloadPlatform ${platform}`
+            : `no ${platform} ${os} simulator runtime is installed; installed: ${installed.join(', ') || 'none'}; install it with xcodebuild -downloadPlatform ${platform} -buildVersion ${os}, or set os to an installed one`,
+      }),
+    SimulatorModelMissing: ({ platform, os, model, models }) =>
+      new RunRefused({
+        reason: `no ${platform}${os === null ? '' : ` ${os}`} runtime has the model "${model}"; set model to one of: ${models.join(', ')}`,
+      }),
+    NotPortedYet: ({ feature }) =>
+      new RunRefused({ reason: `${feature} is not ported to the TypeScript xct yet` }),
+    NotASimulatorDevice: ({ device, simulators }) =>
+      new RunRefused({
+        reason: `"${device}" is not a simulator device of xct.config.ts; simulators: ${simulators.join(', ') || 'none'}`,
+      }),
+  })
+
 const runAndReport = Effect.fn('runAndReport')(function* (
   request: RunTestsRequest,
   reporter: 'default' | 'verbose',
+  onSimulatorReserved: (
+    reserved: SimulatorReserved,
+  ) => Effect.Effect<void, never, ChildProcessSpawner>,
 ) {
   const session = yield* Effect.gen(function* () {
     const events = yield* RunEvents
@@ -104,6 +212,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
             Console.error(
               `xct: ${simulator} is in use (another xct holds it, or something booted it outside xct): ${device} tests on its copy ${copy}, which has only the settings of xct.config.ts, not ones changed by hand`,
             ),
+          SimulatorReserved: onSimulatorReserved,
           LiveProgressLost: ({ reason }) =>
             Console.error(`xct: the tests are reported when the run ends: ${reason}`),
           RunFinished: ({ report }) =>
@@ -131,56 +240,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
   }).pipe(Effect.provide(RunTestsUseCase.layer.pipe(Layer.provideMerge(RunEvents.layer))))
   yield* Fiber.join(session.printer)
 
-  const [took, reports] = yield* session.ran.pipe(
-    Effect.catchTags({
-      XctConfigNotFound: ({ start }) =>
-        new RunRefused({
-          reason: `no xct.config.ts in ${start} or above; it names the devices and runs`,
-        }),
-      XctConfigUnreadable: ({ file, reason }) =>
-        new RunRefused({ reason: `cannot read ${file}: ${reason}` }),
-      XctConfigInvalid: ({ file, problems }) =>
-        new RunRefused({
-          reason: [`${file} is not a valid configuration:`, ...problems.map(p => `  ${p}`)].join(
-            '\n',
-          ),
-        }),
-      UnknownRun: ({ run, runs: known }) =>
-        new RunRefused({ reason: `no run "${run}"; runs: ${known.join(', ')}` }),
-      UnknownDevice: ({ device, devices: known }) =>
-        new RunRefused({ reason: `no device "${device}"; devices: ${known.join(', ')}` }),
-      NothingToTest: ({ devices: chosen }) =>
-        new RunRefused({
-          reason:
-            chosen.length === 0
-              ? 'the chosen runs test only on physical devices: name them with --device, or add --physical'
-              : `no chosen run tests on ${chosen.join(', ')}`,
-        }),
-      SchemesUnreadable: ({ directory: where, reason }) =>
-        new RunRefused({ reason: `cannot list the schemes in ${where}: ${reason}` }),
-      NoScheme: ({ run, directory: where }) =>
-        new RunRefused({
-          reason: `run "${run}" names no scheme, and ${where} has none: set its project, workspace or package to where the tests are`,
-        }),
-      SeveralSchemes: ({ run, schemes }) =>
-        new RunRefused({
-          reason: `run "${run}" names no scheme; name one of ${schemes.join(', ')}`,
-        }),
-      SimulatorRuntimeMissing: ({ platform, os, installed }) =>
-        new RunRefused({
-          reason:
-            os === null
-              ? `no ${platform} simulator runtime is installed; install one with xcodebuild -downloadPlatform ${platform}`
-              : `no ${platform} ${os} simulator runtime is installed; installed: ${installed.join(', ') || 'none'}; install it with xcodebuild -downloadPlatform ${platform} -buildVersion ${os}, or set os to an installed one`,
-        }),
-      SimulatorModelMissing: ({ platform, os, model, models }) =>
-        new RunRefused({
-          reason: `no ${platform}${os === null ? '' : ` ${os}`} runtime has the model "${model}"; set model to one of: ${models.join(', ')}`,
-        }),
-      NotPortedYet: ({ feature }) =>
-        new RunRefused({ reason: `${feature} is not ported to the TypeScript xct yet` }),
-    }),
-  )
+  const [took, reports] = yield* session.ran.pipe(Effect.mapError(refuse))
   if (new Set(reports.map(report => report.destination)).size > 1) {
     yield* Console.log(formatRunsSummary(reports, took))
   }
@@ -249,10 +309,39 @@ const watch = Command.make(
       Effect.promise(() => stopRequested.promise),
       'interrupted' as const,
     )
+    const rexBlock = process.env.REX_BLOCK
+    const panes = new Map<string, string>()
+    yield* Effect.addFinalizer(() =>
+      panes.size > 0
+        ? captureCommand(ChildProcess.make('rex', ['block', 'close', ...panes.values()])).pipe(
+            Effect.ignore,
+          )
+        : Effect.void,
+    )
+    const showInRex = (reserved: SimulatorReserved) => {
+      const pane = `${reserved.device} ${reserved.worker}`
+      return rexBlock !== undefined && process.stdout.isTTY && !panes.has(pane)
+        ? openSimulatorPane(reserved, {
+            anchor: rexBlock,
+            below: [...panes.values()].at(-1) ?? null,
+            xct: XCT_ITSELF,
+            directory: start,
+          }).pipe(
+            Effect.flatMap(block =>
+              Effect.sync(() => {
+                panes.set(pane, block)
+              }),
+            ),
+            Effect.catch(error =>
+              Console.error(`xct: cannot open the simulator pane in Rex: ${error}`),
+            ),
+          )
+        : Effect.void
+    }
 
     let request = all
     for (;;) {
-      const reports = yield* runAndReport(request, reporter)
+      const reports = yield* runAndReport(request, reporter, showInRex)
       if (worstOutcome(reports) === 'interrupted') {
         return yield* new RunsNotPassed({ outcome: 'interrupted' })
       }
@@ -305,6 +394,83 @@ const watch = Command.make(
   ),
 )
 
+const sim = Command.make(
+  'sim',
+  {
+    device: Argument.String('device').pipe(
+      Argument.withDescription('A simulator device of the configuration.'),
+    ),
+    worker: Flag.Int('worker').pipe(
+      Flag.withDescription(
+        'Which of the simulators a run with workers tests on, from 1 in copy order.',
+      ),
+      Flag.withSchema(ShowSimulatorScreenRequest.fields.worker),
+      Flag.withDefault(1),
+    ),
+  },
+  Effect.fn('xct sim')(
+    function* ({ device, worker }) {
+      const path = yield* Path.Path
+      const screens = yield* ShowSimulatorScreenUseCase.use(useCase =>
+        useCase.execute(
+          ShowSimulatorScreenRequest.make({ start: path.resolve('.'), device, worker }),
+        ),
+      ).pipe(Effect.mapError(refuse))
+      const draw = (text: string) => Effect.sync(() => process.stdout.write(text))
+      yield* Effect.acquireRelease(draw(`${HIDE_CURSOR}${CLEAR_SCREEN}`), () =>
+        draw(`${DELETE_IMAGES}${CLEAR_SCREEN}${SHOW_CURSOR}`),
+      )
+      const waiting = worker === 1 ? 'its simulator to boot' : `worker ${worker} to start`
+      let drawnFor = ''
+      const show = screens.pipe(
+        Stream.mapError(refuse),
+        Stream.runForEach(screen =>
+          Match.valueTags(screen, {
+            NotBooted: () => {
+              drawnFor = ''
+              return draw(
+                `${DELETE_IMAGES}${HOME_AND_CLEAR_LINE}${device}: waiting for ${waiting}`,
+              ).pipe(Effect.andThen(Effect.sleep(NOT_BOOTED_RECHECK)))
+            },
+            NoScreen: ({ simulator }) =>
+              draw(
+                `${HOME_AND_CLEAR_LINE}${device} · ${simulator} does not give its screen yet`,
+              ).pipe(Effect.andThen(Effect.sleep(NO_SCREEN_RECHECK))),
+            Screen: ({ simulator, png }) =>
+              Effect.gen(function* () {
+                const size = readTerminalSize()
+                const geometry = `${size.columns} ${size.rows} ${size.width} ${size.height}`
+                if (geometry !== drawnFor) {
+                  yield* draw(`${DELETE_IMAGES}${CLEAR_SCREEN}`)
+                  drawnFor = geometry
+                }
+                const columns = Math.max(size.columns, 1)
+                const rows = Math.max(size.rows, 2)
+                yield* draw(
+                  formatScreenFrame(png, `${device} · ${simulator}`, columns, rows - 1, {
+                    width: Math.floor(size.width / columns),
+                    height: Math.floor(size.height / rows),
+                  }),
+                )
+                yield* Effect.sleep(NEXT_FRAME)
+              }),
+          }),
+        ),
+      )
+      yield* Effect.raceFirst(
+        show,
+        Effect.promise(() => stopRequested.promise),
+      )
+    },
+    Effect.scoped,
+    Effect.provide(ShowSimulatorScreenUseCase.layer),
+  ),
+).pipe(
+  Command.withDescription(
+    "Show a simulator device's screen in this terminal, a few times a second, until Ctrl-C; it needs a terminal that draws Kitty graphics: Rex, Ghostty, Kitty.",
+  ),
+)
+
 const xct = Command.make(
   'xct',
   selection,
@@ -323,6 +489,7 @@ const xct = Command.make(
           xcodebuildArgs,
         }),
         reporter,
+        () => Effect.void,
       ),
     )
     const outcome = worstOutcome(reports)
@@ -334,7 +501,7 @@ const xct = Command.make(
   Command.withDescription(
     'Run XCTest and Swift Testing tests of Apple platform projects, like vitest.',
   ),
-  Command.withSubcommands([watch]),
+  Command.withSubcommands([watch, sim]),
 )
 
 Bun.plugin({
@@ -352,6 +519,7 @@ Command.runWith(xct, { version: packageJson.version })(
       XctConfigFile,
       XcodebuildSchemeCatalog,
       SimctlSimulatorPool,
+      SimctlSimulatorScreens,
       XcodebuildTestRunner.pipe(
         Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: XCT_CACHES })),
       ),
@@ -364,7 +532,9 @@ Command.runWith(xct, { version: packageJson.version })(
     let signals = 0
     const onSignal = () => {
       signals += 1
-      if (signals === 1) {
+      if (signals === 1 && commandLine[0] === 'sim') {
+        stopRequested.resolve()
+      } else if (signals === 1) {
         process.stderr.write(
           '\nxct: stopping the run; xcodebuild takes up to 30 seconds to cancel the tests. Ctrl-C again quits at once.\n',
         )
