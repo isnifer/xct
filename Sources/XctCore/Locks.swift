@@ -21,6 +21,19 @@ enum Locks {
     return flock(descriptor, LOCK_EX | LOCK_NB) != 0
   }
 
+  /// Marks a simulator an xct tests on until that xct shuts it down: a marked one that is booted while no xct holds it
+  /// was left by an xct that was killed, not booted by hand.
+  static func markTaken(_ udid: String) {
+    try? FileManager.default.createDirectory(at: taken, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: taken.appending(path: udid).path, contents: nil)
+  }
+
+  static func unmarkTaken(_ udid: String) { try? FileManager.default.removeItem(at: taken.appending(path: udid)) }
+
+  static func isLeftBehind(_ udid: String) -> Bool { FileManager.default.fileExists(atPath: taken.appending(path: udid).path) }
+
+  private static let taken = directory.deletingLastPathComponent().appending(path: "taken-simulators")
+
   private static func file(_ key: String) -> URL {
     directory.appending(path: String(key.map { $0.isLetter || $0.isNumber ? $0 : "-" }) + ".lock")
   }

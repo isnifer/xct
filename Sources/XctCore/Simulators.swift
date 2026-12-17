@@ -108,10 +108,16 @@ public struct Destination: Sendable {
         let choice = try catalog.choose(platform: device.platform, model: model, os: os, simulator: simulator, copy: copy)
         switch choice {
         case .existing(let udid, let name, let runtime, let booted):
-          // This process booted it for an earlier run: still ours.
+          // This process booted it for an earlier run: still ours. One an xct took and nobody holds now was left booted
+          // by an xct that was killed: ours too.
           let ours = Locks.holds("simulator \(udid)")
-          guard !taken.contains(udid), ours || (!booted && Locks.acquire("simulator \(udid)")) else { continue }
-          do { try settings.apply(to: udid, booted: booted) } catch {
+          let leftBehind = booted && !ours && Locks.isLeftBehind(udid)
+          let free = (!booted || leftBehind) && Locks.acquire("simulator \(udid)")
+          guard !taken.contains(udid), ours || free else { continue }
+          Locks.markTaken(udid)
+          // The killed xct may have left a test session on it: start it again clean.
+          if leftBehind { _ = try? Shell.capture(["simctl", "shutdown", udid]) }
+          do { try settings.apply(to: udid, booted: booted && !leftBehind) } catch {
             _ = try? Shell.capture(["simctl", "shutdown", udid])
             throw error
           }
@@ -124,6 +130,7 @@ public struct Destination: Sendable {
           let udid = String(decoding: try Shell.capture(["simctl", "create", name, deviceType, runtime]), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
           _ = Locks.acquire("simulator \(udid)")
+          Locks.markTaken(udid)
           do { try settings.apply(to: udid, booted: false) } catch {
             _ = try? Shell.capture(["simctl", "shutdown", udid])
             throw error
