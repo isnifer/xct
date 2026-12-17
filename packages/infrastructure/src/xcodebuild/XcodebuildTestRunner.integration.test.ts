@@ -1,7 +1,7 @@
 import * as BunServices from '@effect/platform-bun/BunServices'
 import { expect, layer } from '@effect/vitest'
 import TestRunner from '@xct/application/ports/TestRunner'
-import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
+import RunnerRequest from '@xct/application/requests/RunnerRequest'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
 import Issue from '@xct/domain/value-objects/Issue'
 import SourceLocation from '@xct/domain/value-objects/SourceLocation'
@@ -35,12 +35,12 @@ const runFixture = (
     xcodebuildArgs = [],
   }: {
     testEnvironment?: Record<string, string>
-    rerun?: RunTestsRequest['rerun']
+    rerun?: RunnerRequest['rerun']
     iteration?: number | null
     stop?: Stop
     leftByAnEarlierRun?: ReadonlyArray<string>
     blockAttachments?: boolean
-    container?: RunTestsRequest['container']
+    container?: RunnerRequest['container']
     xcodebuildArgs?: ReadonlyArray<string>
   } = {},
 ) =>
@@ -74,7 +74,7 @@ const runFixture = (
     const output = yield* Stream.runCollect(
       runner
         .run(
-          RunTestsRequest.make({
+          RunnerRequest.make({
             name: fixture,
             directory: `${FIXTURES}/${fixture}`,
             container,

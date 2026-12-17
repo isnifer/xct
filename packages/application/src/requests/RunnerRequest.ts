@@ -3,11 +3,11 @@ import * as Schema from 'effect/Schema'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
-/** Test a scheme on one device. */
-export default class RunTestsRequest extends Schema.Class<
-  RunTestsRequest,
-  Brand.Brand<'RunTestsRequest'>
->('RunTestsRequest')({
+/** What the test runner builds and tests: a scheme of a project, workspace or package, on one device. */
+export default class RunnerRequest extends Schema.Class<
+  RunnerRequest,
+  Brand.Brand<'RunnerRequest'>
+>('RunnerRequest')({
   name: Schema.NonEmptyString,
   /** Where xcodebuild runs: the directory of the configuration, or of the Swift package the run tests. */
   directory: Schema.NonEmptyString,

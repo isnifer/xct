@@ -15,7 +15,7 @@ import * as Exit from 'effect/Exit'
 import * as Layer from 'effect/Layer'
 import * as Stream from 'effect/Stream'
 import TestRunner from '#application/ports/TestRunner'
-import RunTestsRequest from '#application/requests/RunTestsRequest'
+import RunnerRequest from '#application/requests/RunnerRequest'
 import RunnerStopped from '#application/responses/RunnerStopped'
 import RunEvents from '#application/services/RunEvents'
 import RunTestsUseCase from './RunTestsUseCase'
@@ -26,7 +26,7 @@ const attempt = (identifier: string, status: 'passed' | 'failed') =>
     status,
     duration: Duration.millis(5),
   })
-const request = RunTestsRequest.make({
+const request = RunnerRequest.make({
   name: 'unit · iphone',
   directory: '/work',
   container: null,

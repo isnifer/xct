@@ -3,7 +3,7 @@ import type TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import * as Context from 'effect/Context'
 import type * as Effect from 'effect/Effect'
 import type * as Stream from 'effect/Stream'
-import type RunTestsRequest from '#application/requests/RunTestsRequest'
+import type RunnerRequest from '#application/requests/RunnerRequest'
 import type RunnerStopped from '#application/responses/RunnerStopped'
 
 /**
@@ -15,7 +15,7 @@ export default class TestRunner extends Context.Service<
   TestRunner,
   {
     readonly run: (
-      request: RunTestsRequest,
+      request: RunnerRequest,
       stop: Effect.Effect<void>,
     ) => Stream.Stream<TestAttempt | LiveProgressLost | RunnerStopped>
   }

@@ -6,14 +6,14 @@ import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
 import * as Stream from 'effect/Stream'
 import TestRunner from '#application/ports/TestRunner'
-import type RunTestsRequest from '#application/requests/RunTestsRequest'
+import type RunnerRequest from '#application/requests/RunnerRequest'
 import RunEvents from '#application/services/RunEvents'
 
 export default class RunTestsUseCase extends Context.Service<
   RunTestsUseCase,
   {
     readonly execute: (
-      request: RunTestsRequest,
+      request: RunnerRequest,
       stop: Effect.Effect<void>,
     ) => Effect.Effect<RunReport>
   }
@@ -26,7 +26,7 @@ export default class RunTestsUseCase extends Context.Service<
 
       return RunTestsUseCase.of({
         execute: Effect.fn('RunTestsUseCase.execute')(function* (
-          request: RunTestsRequest,
+          request: RunnerRequest,
           stop: Effect.Effect<void>,
         ) {
           const ended = yield* Stream.runFoldEffect(
