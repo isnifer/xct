@@ -1,0 +1,191 @@
+import { stripVTControlCharacters } from 'node:util'
+import { describe, expect, it } from '@effect/vitest'
+import RunReport from '@xct/domain/entities/RunReport'
+import TestResult from '@xct/domain/entities/TestResult'
+import Issue from '@xct/domain/value-objects/Issue'
+import SourceLocation from '@xct/domain/value-objects/SourceLocation'
+import TestId from '@xct/domain/value-objects/TestId'
+import * as Duration from 'effect/Duration'
+import formatRunReport from './formatRunReport'
+
+const DIRECTORY = '/work/Sample'
+const run = {
+  name: 'unit · mac',
+  scheme: 'Sample',
+  destination: 'platform=macOS',
+  ending: 'tested',
+  buildDuration: Duration.millis(12_400),
+  testDuration: Duration.millis(850),
+  tests: [],
+  errors: [],
+  passesWithNoTests: false,
+  iteration: null,
+} as const
+const test = (identifier: string, fields: Partial<Omit<TestResult, 'id'>> = {}) =>
+  TestResult.make({
+    id: TestId.fromIdentifier('SampleTests', identifier),
+    status: 'passed',
+    duration: Duration.millis(5),
+    issues: [],
+    failedAttempts: 0,
+    attachments: [],
+    ...fields,
+  })
+const twoAndTwo = Issue.make({
+  message: 'XCTAssertEqual failed: ("4") is not equal to ("5") - two and two',
+  location: SourceLocation.make({
+    file: `${DIRECTORY}/Tests/SampleTests/ArithmeticTests.swift`,
+    line: 7,
+    column: null,
+  }),
+})
+const textOf = (report: RunReport) => stripVTControlCharacters(formatRunReport(report, DIRECTORY))
+
+describe(formatRunReport, () => {
+  it('writes the counts, with a test that failed as it said it would among the passed, and how long the build and the tests took', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          tests: [
+            test('ArithmeticTests/testAdds()'),
+            test('ArithmeticTests/testKnownIssue()', { status: 'expectedFailure' }),
+            test('ArithmeticTests/testSkips()', { status: 'skipped' }),
+          ],
+        }),
+      ),
+    ).toBe(
+      [
+        '',
+        '✓ unit · mac · Sample · platform=macOS',
+        '',
+        ' Tests     2 passed | 1 skipped (3)',
+        ' Duration  13.25s (build 12.40s, tests 850ms)',
+      ].join('\n'),
+    )
+  })
+
+  it('writes each failed test with what failed, where in the project, and what it attached', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          tests: [
+            test('ArithmeticTests/testAdds()', {
+              status: 'failed',
+              issues: [twoAndTwo],
+              attachments: ['/work/.xct/unit-mac/attachments/two.txt'],
+            }),
+            test('ArithmeticTests/testSubtracts()'),
+          ],
+          errors: [Issue.make({ message: 'The test runner crashed', location: null })],
+        }),
+      ),
+    ).toBe(
+      [
+        '',
+        '× unit · mac · Sample · platform=macOS',
+        '',
+        '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯',
+        '',
+        'FAIL SampleTests/ArithmeticTests/testAdds()',
+        'XCTAssertEqual failed: ("4") is not equal to ("5") - two and two',
+        '  ❯ Tests/SampleTests/ArithmeticTests.swift:7',
+        '  attachment: /work/.xct/unit-mac/attachments/two.txt',
+        '',
+        'ERROR The test runner crashed',
+        '',
+        ' Tests     1 failed | 1 passed (2)',
+        ' Duration  13.25s (build 12.40s, tests 850ms)',
+      ].join('\n'),
+    )
+  })
+
+  it('writes an error no test owns, even when every test passed', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          tests: [test('ArithmeticTests/testAdds()')],
+          errors: [
+            Issue.make({
+              message: 'cannot export the attachments of the failed tests',
+              location: null,
+            }),
+          ],
+        }),
+      )
+        .split('\n')
+        .slice(1, 6),
+    ).toStrictEqual([
+      '× unit · mac · Sample · platform=macOS',
+      '',
+      '⎯⎯⎯ Failed Tests 0 ⎯⎯⎯',
+      '',
+      'ERROR cannot export the attachments of the failed tests',
+    ])
+  })
+
+  it('writes a failed build with why, and nothing about tests', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          ending: 'buildFailed',
+          errors: [
+            Issue.make({
+              message: "cannot find 'ad' in scope",
+              location: SourceLocation.make({
+                file: '/elsewhere/Sources/Sample.swift',
+                line: 3,
+                column: 12,
+              }),
+            }),
+          ],
+        }),
+      ),
+    ).toBe(
+      [
+        '',
+        'BUILD FAILED unit · mac · Sample · platform=macOS',
+        " × cannot find 'ad' in scope",
+        '  ❯ /elsewhere/Sources/Sample.swift:3:12',
+      ].join('\n'),
+    )
+  })
+
+  it('writes the tests that passed only after failing, with their first failure', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          buildDuration: Duration.seconds(61),
+          testDuration: Duration.seconds(65.6),
+          tests: [test('ArithmeticTests/testFlaky()', { failedAttempts: 2, issues: [twoAndTwo] })],
+        }),
+      ),
+    ).toBe(
+      [
+        '',
+        '✓ unit · mac · Sample · platform=macOS',
+        '',
+        ' ↻ SampleTests/ArithmeticTests/testFlaky() passed after 2 failed attempts',
+        '   XCTAssertEqual failed: ("4") is not equal to ("5") - two and two',
+        '',
+        ' Tests     1 passed | 1 flaky (1)',
+        ' Duration  2m 7s (build 1m 1s, tests 1m 6s)',
+      ].join('\n'),
+    )
+  })
+
+  it.each([
+    { ending: 'tested', notice: ' No test found' },
+    { ending: 'interrupted', notice: ' Interrupted' },
+  ] as const)('says when a run ends $ending with no tests', ({ ending, notice }) => {
+    expect(
+      textOf(RunReport.make({ ...run, ending }))
+        .split('\n')
+        .slice(1, 4),
+    ).toStrictEqual(['↓ unit · mac · Sample · platform=macOS', '', notice])
+  })
+})

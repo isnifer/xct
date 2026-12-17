@@ -16,6 +16,7 @@ import * as Stream from 'effect/Stream'
 import explainTestRunExit from '#infrastructure/xcodebuild/explainTestRunExit'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
+import projectArtifactsFolder from '#infrastructure/xcodebuild/projectArtifactsFolder'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
 import XcodebuildArtifacts from '#infrastructure/xcodebuild/XcodebuildArtifacts'
 import attachExportedFiles from '#infrastructure/xcresult/attachExportedFiles'
@@ -53,7 +54,8 @@ const XcodebuildTestRunner = Layer.effect(
       run: (request, stop) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const artifacts = `${artifactsRoot.directory}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
+            const project = `${artifactsRoot.directory}/${projectArtifactsFolder(request.root)}`
+            const artifacts = `${project}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
             const buildBundle = `${artifacts}/build.xcresult`
             const buildLog = `${artifacts}/build.log`
             const stream = `${artifacts}/test-stream.json`
@@ -72,7 +74,7 @@ const XcodebuildTestRunner = Layer.effect(
               '-destination',
               request.destination,
               '-derivedDataPath',
-              `${artifactsRoot.directory}/DerivedData`,
+              `${project}/DerivedData`,
               ...request.xcodebuildArgs,
             ]
             yield* fileSystem.remove(artifacts, { recursive: true, force: true })

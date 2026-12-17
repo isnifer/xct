@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@effect/tsgo": "0.78.0",
+    "@isnifer/xct": "workspace:*",
     "@types/bun": "1.4.5",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",

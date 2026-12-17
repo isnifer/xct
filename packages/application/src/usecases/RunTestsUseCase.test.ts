@@ -43,6 +43,7 @@ const choice = (runs: ReadonlyArray<string> = []) =>
   })
 const unitOnMac = RunnerRequest.make({
   name: 'unit · mac',
+  root: '/work',
   folder: 'unit-mac',
   directory: '/work',
   container: null,

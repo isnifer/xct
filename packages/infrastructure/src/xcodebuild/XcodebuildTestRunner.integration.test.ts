@@ -12,6 +12,7 @@ import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Stream from 'effect/Stream'
+import projectArtifactsFolder from './projectArtifactsFolder'
 import XcodebuildArtifacts from './XcodebuildArtifacts'
 import XcodebuildTestRunner from './XcodebuildTestRunner'
 
@@ -46,7 +47,8 @@ const runFixture = (
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
-    const artifacts = yield* fileSystem.makeTempDirectoryScoped()
+    const caches = yield* fileSystem.makeTempDirectoryScoped()
+    const artifacts = `${caches}/${projectArtifactsFolder(`${FIXTURES}/${fixture}`)}`
     yield* Effect.forEach(
       leftByAnEarlierRun,
       file =>
@@ -61,7 +63,7 @@ const runFixture = (
     const runner = yield* TestRunner.pipe(
       Effect.provide(
         XcodebuildTestRunner.pipe(
-          Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: artifacts })),
+          Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: caches })),
         ),
       ),
     )
@@ -76,6 +78,7 @@ const runFixture = (
         .run(
           RunnerRequest.make({
             name: fixture,
+            root: `${FIXTURES}/${fixture}`,
             folder: fixture,
             directory: `${FIXTURES}/${fixture}`,
             container,

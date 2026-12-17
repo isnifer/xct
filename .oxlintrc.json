@@ -633,6 +633,7 @@
         "additionalTestBlockFunctions": [
           "it.effect",
           "it.effect.each",
+          "it.effect.skipIf",
           "it.effect.prop",
           "it.prop",
           "it.live",

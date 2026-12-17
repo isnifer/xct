@@ -1,0 +1,29 @@
+{
+  "name": "@isnifer/xct",
+  "version": "0.0.0",
+  "description": "Run XCTest and Swift Testing tests of Apple platform projects, like vitest.",
+  "bin": {
+    "xct": "./src/xct.ts"
+  },
+  "type": "module",
+  "imports": {
+    "#cli/*": "./src/*.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint:effect": "effect-tsgo diagnostics --project tsconfig.json --format pretty"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@xct/application": "workspace:*",
+    "@xct/domain": "workspace:*",
+    "@xct/infrastructure": "workspace:*",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.2.1",
+    "@types/bun": "1.4.5"
+  }
+}

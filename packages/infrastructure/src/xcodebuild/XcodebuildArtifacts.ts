@@ -1,6 +1,9 @@
 import * as Context from 'effect/Context'
 
-/** Where xct keeps what each run leaves: its logs, result bundles and attachments, and the build folder they share. */
+/**
+ * Where xct keeps what runs leave, a folder per project: each run's logs, result bundles and attachments, and the build
+ * folder the project's runs share. The Swift xct keeps them in `~/Library/Caches/xct`.
+ */
 export default class XcodebuildArtifacts extends Context.Service<
   XcodebuildArtifacts,
   {

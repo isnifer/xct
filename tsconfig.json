@@ -11,6 +11,9 @@
       "path": "./packages/infrastructure"
     },
     {
+      "path": "./apps/cli"
+    },
+    {
       "path": "./scripts"
     }
   ]

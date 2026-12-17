@@ -9,7 +9,9 @@ export default class RunnerRequest extends Schema.Class<
   Brand.Brand<'RunnerRequest'>
 >('RunnerRequest')({
   name: Schema.NonEmptyString,
-  /** The folder of the run's logs and result bundles, a name safe in a path: `unit-mac`. */
+  /** The directory of the configuration: the project whose artifacts xct keeps together. */
+  root: Schema.NonEmptyString,
+  /** The folder of the run's logs and result bundles among the project's artifacts: `unit-mac`. */
   folder: Schema.NonEmptyString,
   /** Where xcodebuild runs: the directory of the configuration, or of the Swift package the run tests. */
   directory: Schema.NonEmptyString,

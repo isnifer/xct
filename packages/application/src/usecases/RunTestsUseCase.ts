@@ -119,6 +119,7 @@ export default class RunTestsUseCase extends Context.Service<
               return Effect.succeed(
                 RunnerRequest.make({
                   name: `${run.name} · ${device.name}`,
+                  root: directory,
                   folder: `${run.name}-${device.name}`,
                   directory:
                     run.package === undefined ? directory : path.resolve(directory, run.package),

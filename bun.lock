@@ -6,12 +6,31 @@
       "name": "xct",
       "devDependencies": {
         "@effect/tsgo": "0.78.0",
+        "@isnifer/xct": "workspace:*",
         "@types/bun": "1.4.5",
         "oxfmt": "0.83.0",
         "oxlint": "1.98.0",
         "oxlint-tsgolint": "7.0.2009",
         "typescript": "7.0.2",
         "vitest": "5.1.2",
+      },
+    },
+    "apps/cli": {
+      "name": "@isnifer/xct",
+      "version": "0.0.0",
+      "bin": {
+        "xct": "./src/xct.ts",
+      },
+      "dependencies": {
+        "@effect/platform-bun": "4.2.1",
+        "@xct/application": "workspace:*",
+        "@xct/domain": "workspace:*",
+        "@xct/infrastructure": "workspace:*",
+        "effect": "4.2.1",
+      },
+      "devDependencies": {
+        "@effect/vitest": "4.2.1",
+        "@types/bun": "1.4.5",
       },
     },
     "packages/application": {
@@ -69,6 +88,8 @@
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.78.0", "", { "os": "win32", "cpu": "x64" }, "sha512-DHK6Howbhu+x6y8S6NA6mPah7bKCoNwfSoYVazQfLH/qwE8XGB6P4Xyupax8gR3MYjitM1+lkrGwtCW7cqJEzw=="],
 
     "@effect/vitest": ["@effect/vitest@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg=="],
+
+    "@isnifer/xct": ["@isnifer/xct@workspace:apps/cli"],
 
     "@jridgewell/resolve-uri": ["@jridgewell/resolve-uri@3.1.3", "", {}, "sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g=="],
 

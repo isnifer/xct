@@ -13,5 +13,5 @@ area: apps/cli
 
 ## Acceptance criteria
 
-- `@isnifer/xct` exports `defineConfig` from `packages/application/src/config/defineConfig.ts`, and a project that installs it gets the types of the Schema in its `xct.config.ts`.
-- The fixtures under `Fixtures/` move to `xct.config.ts` when the TypeScript CLI replaces the Swift one.
+- A project that installs `@isnifer/xct` from npm gets the types of the Schema in its `xct.config.ts`: the package is published with its TypeScript sources, or built to JavaScript with declarations.
+- The fixtures under `Fixtures/` keep only `xct.config.ts` when the TypeScript CLI replaces the Swift one; until then `Fixtures/Sample` has both.
