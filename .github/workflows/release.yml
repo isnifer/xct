@@ -1,0 +1,27 @@
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      # Bun builds the macOS binaries on Linux: no Xcode and no Mac are needed.
+      - run: bun run --cwd apps/cli build:release
+      - run: >-
+          gh release upload "${{ github.event.release.tag_name }}"
+          apps/cli/dist/release/xct-darwin-arm64.tar.gz apps/cli/dist/release/xct-darwin-x86_64.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
