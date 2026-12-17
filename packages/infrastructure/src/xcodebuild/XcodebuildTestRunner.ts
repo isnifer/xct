@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect'
 import * as Fiber from 'effect/Fiber'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
+import * as Match from 'effect/Match'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
@@ -93,7 +94,12 @@ const XcodebuildTestRunner = Layer.effect(
                 }),
               )
             }
-            if (buildStatus._tag === 'Signaled' || buildStatus.code !== 0) {
+            if (
+              Match.valueTags(buildStatus, {
+                Exited: ({ code }) => code !== 0,
+                Signaled: () => true,
+              })
+            ) {
               const bundleErrors = yield* decodeBuildErrors(
                 yield* spawner.string(
                   ChildProcess.make('xcrun', [
