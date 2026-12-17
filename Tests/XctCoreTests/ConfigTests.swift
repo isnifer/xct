@@ -361,6 +361,15 @@ private func problems(_ json: String) -> [String] {
     #expect(Locks.holds(key))
     #expect(Locks.acquire(key))
   }
+
+  @Test func aSimulatorIsLeftBehindFromTakenUntilShutDown() {
+    let udid = "test-\(UUID())"
+    #expect(!Locks.isLeftBehind(udid))
+    Locks.markTaken(udid)
+    #expect(Locks.isLeftBehind(udid))
+    Locks.unmarkTaken(udid)
+    #expect(!Locks.isLeftBehind(udid))
+  }
 }
 
 @Suite struct SimulatorChoiceTests {
@@ -661,14 +670,51 @@ private func problems(_ json: String) -> [String] {
       ])
   }
 
+  /// A PNG header: the signature, then the IHDR chunk with the width and height.
+  func png(width: UInt32, height: UInt32, bytes: Int) -> Data {
+    var data = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+    for value in [width, height] { data += withUnsafeBytes(of: value.bigEndian) { Data($0) } }
+    return data + Data(repeating: 7, count: bytes - data.count)
+  }
+
   @Test func aSimulatorFrameIsAKittyImageInChunksUnderItsHeader() {
-    let png = Data(repeating: 7, count: 4000)
-    let data = png.base64EncodedString()
-    let frame = SimulatorScreen.frame(png: png, header: "ipad · Team iPad", rows: 30)
+    let screen = png(width: 100, height: 200, bytes: 4000)
+    let data = screen.base64EncodedString()
+    let frame = SimulatorScreen.frame(screens: [screen], header: "ipad · Team iPad", columns: 40, rows: 30, cell: (10, 20))
+    // 40 cells of 10 px are 400 px wide, so 800 px high: 40 rows of 20 px, more than 30: the rows decide.
     #expect(
       frame
-        == "\u{1B}[H\u{1B}[2Kipad · Team iPad\r\n"
-        + "\u{1B}_Ga=T,f=100,i=1,q=2,r=30,m=1;\(data.prefix(4096))\u{1B}\\"
+        == "\u{1B}[H\u{1B}[2Kipad · Team iPad\u{1B}[2;1H"
+        + "\u{1B}_Ga=T,f=100,i=1,q=2,C=1,r=30,m=1;\(data.prefix(4096))\u{1B}\\"
         + "\u{1B}_Gm=0;\(data.dropFirst(4096))\u{1B}\\")
+  }
+
+  @Test func screensOfSeveralWorkersStandSideBySideEachInItsShareOfTheWidth() {
+    let screen = png(width: 100, height: 200, bytes: 100)
+    let frame = SimulatorScreen.frame(screens: [screen, screen], header: "ipad", columns: 40, rows: 30, cell: (10, 20))
+    // 20 cells of 10 px are 200 px wide, so 400 px high: 20 rows, which fit in 30: the share of the width decides.
+    #expect(frame.contains("\u{1B}[2;1H\u{1B}_Ga=T,f=100,i=1,q=2,C=1,c=20,m=0;"))
+    #expect(frame.contains("\u{1B}[2;21H\u{1B}_Ga=T,f=100,i=2,q=2,C=1,c=20,m=0;"))
+  }
+}
+
+@Suite struct ProgressTests {
+  /// xcodebuild ends every suite only when the run ends: a long run shows its counts so far, not nothing.
+  @Test func aLongRunShowsItsCountsWhenNothingWasShownForAWhile() {
+    var lines: [String] = []
+    var clock = Date(timeIntervalSince1970: 0)
+    let reporter = TextReporter(
+      style: Style(colors: false), verbose: false, write: { lines.append($0) }, progressInterval: 15, now: { clock })
+    func finish(_ name: String, _ status: TestStatus, after seconds: TimeInterval) {
+      clock += seconds
+      reporter.testFinished(
+        TestResult(id: "T/S/\(name)", target: "T", suite: "S", name: name, status: status, duration: seconds, issues: []))
+    }
+    reporter.building()
+    finish("a()", .passed, after: 10)
+    finish("b()", .failed, after: 10)
+    finish("c()", .passed, after: 5)
+    finish("d()", .passed, after: 15)
+    #expect(lines == [" building for testing…", " 2 tests done, 1 failed", " 4 tests done, 1 failed"])
   }
 }

@@ -69,11 +69,22 @@ public final class TextReporter: Reporter {
   let tag: String?
   /// The run testing now, repeated over its report when several devices test at once.
   private var header = ""
+  /// xcodebuild says a suite finished only when the whole run ends, so a long run would show nothing until then: a
+  /// line with the counts so far comes when nothing was shown for `progressInterval` seconds.
+  private let progressInterval: TimeInterval
+  private let now: () -> Date
+  private var shownAt: Date
+  private var done = 0
+  private var failed = 0
 
   public init(
     style: Style, verbose: Bool, minimal: Bool = false, directory: String = FileManager.default.currentDirectoryPath,
-    tag: String? = nil, write: @escaping (String) -> Void = { print($0) }
+    tag: String? = nil, write: @escaping (String) -> Void = { print($0) }, progressInterval: TimeInterval = 15,
+    now: @escaping () -> Date = Date.init
   ) {
+    self.progressInterval = progressInterval
+    self.now = now
+    self.shownAt = now()
     self.tag = tag
     self.style = style
     self.verbose = verbose
@@ -93,6 +104,7 @@ public final class TextReporter: Reporter {
   public func building() {
     if minimal { return }
     write(style.dim(" \(prefix)building for testing…"))
+    (shownAt, done, failed) = (now(), 0, 0)
   }
 
   private var prefix: String { tag.map { "\(style.bold($0)) " } ?? "" }
@@ -102,6 +114,12 @@ public final class TextReporter: Reporter {
     if verbose {
       write(" \(mark(test.status)) \(prefix)\(test.id) \(duration(of: test))")
       return
+    }
+    done += 1
+    if test.status == .failed { failed += 1 }
+    if now().timeIntervalSince(shownAt) >= progressInterval {
+      write(style.dim(" \(prefix)\(done) test\(done == 1 ? "" : "s") done, \(failed) failed"))
+      shownAt = now()
     }
     let key = test.target + "/" + test.suite
     if pending[key] == nil { order.append(key) }
@@ -228,7 +246,10 @@ public final class TextReporter: Reporter {
     order.removeAll { $0 == key }
     var lines: [String] = []
     let write = { lines.append($0) }
-    defer { self.write(lines.joined(separator: "\n")) }
+    defer {
+      self.write(lines.joined(separator: "\n"))
+      shownAt = now()
+    }
     let failed = tests.filter { $0.status == .failed }
     let total = formatDuration(tests.reduce(0) { $0 + $1.duration })
     let summary = "\(tests.count) test\(tests.count == 1 ? "" : "s")" + (failed.isEmpty ? "" : style.red(" | \(failed.count) failed"))
