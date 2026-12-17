@@ -42,7 +42,7 @@ const twoAndTwo = Issue.make({
 const textOf = (report: RunReport) => stripVTControlCharacters(formatRunReport(report, DIRECTORY))
 
 describe(formatRunReport, () => {
-  it('writes the counts, with a test that failed as it said it would among the passed, and how long the build and the tests took', () => {
+  it('writes the counts as vitest does, a test that failed as it said it would apart, and how long the build and the tests took', () => {
     expect(
       textOf(
         RunReport.make({
@@ -59,7 +59,7 @@ describe(formatRunReport, () => {
         '',
         '✓ unit · mac · Sample · platform=macOS',
         '',
-        ' Tests     2 passed | 1 skipped (3)',
+        ' Tests     1 passed | 1 expected fail | 1 skipped (3)',
         ' Duration  13.25s (build 12.40s, tests 850ms)',
       ].join('\n'),
     )

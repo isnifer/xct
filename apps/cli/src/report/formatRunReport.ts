@@ -35,11 +35,11 @@ export default function formatRunReport(report: RunReport, directory: string): s
   const flaky = report.tests.filter(test => test.isFlaky)
   const counts = [
     ...(failed.length > 0 ? [styleText('red', `${failed.length} failed`)] : []),
-    styleText(
-      'green',
-      `${report.tests.filter(test => test.status === 'passed' || test.status === 'expectedFailure').length} passed`,
-    ),
+    styleText('green', `${report.count('passed')} passed`),
     ...(flaky.length > 0 ? [styleText('yellow', `${flaky.length} flaky`)] : []),
+    ...(report.count('expectedFailure') > 0
+      ? [styleText('yellow', `${report.count('expectedFailure')} expected fail`)]
+      : []),
     ...(report.count('skipped') > 0
       ? [styleText('yellow', `${report.count('skipped')} skipped`)]
       : []),
