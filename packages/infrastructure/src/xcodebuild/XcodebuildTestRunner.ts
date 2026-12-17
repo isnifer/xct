@@ -1,6 +1,6 @@
 import TestRunner from '@xct/application/ports/TestRunner'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
-import type Issue from '@xct/domain/value-objects/Issue'
+import Issue from '@xct/domain/value-objects/Issue'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
@@ -189,39 +189,53 @@ const XcodebuildTestRunner = Layer.effect(
                 ),
               )
 
-              const tests = results.some(test => test.status === 'failed')
-                ? attachExportedFiles(
-                    results,
-                    yield* spawner
-                      .string(
-                        ChildProcess.make('xcrun', [
-                          'xcresulttool',
-                          'export',
-                          'attachments',
-                          '--path',
-                          bundle,
-                          '--output-path',
-                          attachments,
-                        ]),
-                      )
-                      .pipe(
-                        Effect.andThen(fileSystem.readFileString(`${attachments}/manifest.json`)),
-                        Effect.flatMap(decodeAttachmentsManifest),
+              const { tests, exportError } = results.some(test => test.status === 'failed')
+                ? yield* spawner
+                    .string(
+                      ChildProcess.make('xcrun', [
+                        'xcresulttool',
+                        'export',
+                        'attachments',
+                        '--path',
+                        bundle,
+                        '--output-path',
+                        attachments,
+                      ]),
+                    )
+                    .pipe(
+                      Effect.andThen(fileSystem.readFileString(`${attachments}/manifest.json`)),
+                      Effect.flatMap(decodeAttachmentsManifest),
+                      Effect.map(manifest => ({
+                        tests: attachExportedFiles(results, manifest, attachments),
+                        exportError: [],
+                      })),
+                      Effect.catch(error =>
+                        Effect.succeed({
+                          tests: results,
+                          exportError: [
+                            Issue.make({
+                              message: `cannot export the attachments of the failed tests: ${error.message}`,
+                              location: null,
+                            }),
+                          ],
+                        }),
                       ),
-                    attachments,
-                  )
-                : results
+                    )
+                : { tests: results, exportError: [] }
 
               return RunnerStopped.make({
                 ending: (yield* Deferred.isDone(stopRequested)) ? 'interrupted' : 'tested',
                 buildDuration,
                 testDuration,
                 tests,
-                errors: explainTestRunExit(
-                  testStatus,
-                  tests,
-                  yield* fileSystem.readFileString(testLog),
-                ),
+                errors: [
+                  ...exportError,
+                  ...explainTestRunExit(
+                    testStatus,
+                    tests,
+                    yield* fileSystem.readFileString(testLog),
+                  ),
+                ],
               })
             })
 

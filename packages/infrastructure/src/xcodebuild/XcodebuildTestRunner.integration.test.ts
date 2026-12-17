@@ -30,12 +30,14 @@ const runFixture = (
     iteration = null,
     stop = 'never',
     leftByAnEarlierRun = [],
+    blockAttachments = false,
   }: {
     testEnvironment?: Record<string, string>
     rerun?: RunTestsRequest['rerun']
     iteration?: number | null
     stop?: Stop
     leftByAnEarlierRun?: ReadonlyArray<string>
+    blockAttachments?: boolean
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -83,7 +85,14 @@ const runFixture = (
         )
         .pipe(
           Stream.tap(event =>
-            event instanceof TestAttempt ? Deferred.succeed(firstAttempt, undefined) : Effect.void,
+            event instanceof TestAttempt
+              ? Effect.andThen(
+                  Deferred.succeed(firstAttempt, undefined),
+                  blockAttachments
+                    ? fileSystem.writeFileString(`${artifacts}/${fixture}/attachments`, '')
+                    : Effect.void,
+                )
+              : Effect.void,
           ),
         ),
     )
@@ -337,6 +346,25 @@ layer(BunServices.layer, { excludeTestServices: true })(
             yield* fileSystem.exists(`${artifacts}/Sample/attachments/earlier.png`),
             yield* fileSystem.exists(`${artifacts}/Sample/earlier.log`),
           ]).toStrictEqual([false, false])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'reports the failed tests without their attachments, and why, when xcresulttool cannot export them',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', {
+            testEnvironment: { SAMPLE_FAIL: '1' },
+            blockAttachments: true,
+          })
+
+          expect([
+            stopped.tests.filter(test => test.status === 'failed').map(test => test.attachments),
+            stopped.errors.map(issue =>
+              issue.message.startsWith('cannot export the attachments of the failed tests: '),
+            ),
+          ]).toStrictEqual([[[], []], [true]])
         }),
       BUILD_AND_TEST_TIMEOUT,
     )
