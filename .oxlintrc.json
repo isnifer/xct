@@ -668,6 +668,22 @@
           }
         ]
       }
+    },
+    {
+      "files": ["packages/domain/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["*", "!effect", "!effect/*", "!@effect/vitest", "!\\#domain/**", "!./*"],
+                "message": "The domain imports only Effect, its own modules through #domain/ and its siblings through ./."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
