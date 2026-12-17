@@ -1,6 +1,6 @@
 {
   "name": "@isnifer/xct",
-  "version": "0.17.0-rc.1",
+  "version": "0.17.0-rc.2",
   "description": "Run XCTest and Swift Testing tests of Apple platform projects, like vitest.",
   "type": "module",
   "imports": {

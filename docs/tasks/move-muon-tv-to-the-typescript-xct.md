@@ -16,7 +16,7 @@ area: apps/cli, packages
 
 ## Steps
 
-1. muon-tv: its `mise.toml` takes `"github:isnifer/xct" = "0.17.0-rc.1"`, the exact version, which mise installs before its minimum release age; `xct.config.ts` instead of `xct.config.json`, its `AGENTS.md` names it, and every `mise run test:*` task counts the same tests as the Swift xct on the same commit. Physical devices are first tested here, on muon-tv's Apple TV, by its owner.
+1. muon-tv: its `mise.toml` takes `"github:isnifer/xct" = "0.17.0-rc.2"`, the exact version, which mise installs before its minimum release age; `xct.config.ts` instead of `xct.config.json`, its `AGENTS.md` names it, and every `mise run test:*` task counts the same tests as the Swift xct on the same commit. Physical devices are first tested here, on muon-tv's Apple TV, by its owner.
 
 ## Acceptance criteria
 
