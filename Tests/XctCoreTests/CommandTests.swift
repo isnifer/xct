@@ -97,6 +97,10 @@ struct CommandTests {
     let result = try xct(["--run", "failing"], in: "Sample")
     #expect(result.status == 1)
     #expect(result.output.contains("FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()"))
+    // A failure does not hold the run for up to 10 minutes while xcodebuild collects a sysdiagnose.
+    let log = Runner.artifactsDirectory(root: Self.package.appending(path: "Fixtures/Sample"), run: "failing-mac")
+      .appending(path: "test.log")
+    #expect(try String(contentsOf: log, encoding: .utf8).contains("-collect-test-diagnostics never"))
     if try ResultBundle.hasSourceLocations(ResultBundle.schemaVersion()) {
       #expect(result.output.contains("  ❯ Tests/SampleTests/ArithmeticTests.swift:7"))
     }

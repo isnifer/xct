@@ -95,7 +95,8 @@ A run builds one scheme and tests it on each of its `devices`:
 - `project`, `workspace` or `package` (the directory of a Swift package), relative to the configuration; none: the
   configuration's directory.
 - `scheme`: optional when there is only one, or for the `<Package>-Package` scheme of a package.
-- `xcodebuildArgs`: more xcodebuild arguments, such as build settings.
+- `xcodebuildArgs`: more xcodebuild arguments, such as build settings. xct passes `-collect-test-diagnostics never`,
+  since the sysdiagnose xcodebuild takes on a failure holds the run up to 10 minutes; `on-failure` here brings it back.
 - `retry`: attempts after a failure, as vitest's `retry`; a test that passes on one is reported flaky. `--retry`
   overrides it.
 - `workers`: copies of each simulator that test at once, as vitest's `maxWorkers`; default 1. xct splits the suites

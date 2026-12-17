@@ -115,7 +115,9 @@ public final class Runner {
       do {
         let status = try Xcodebuild.run(
           .init(
+            // xcodebuild collects a sysdiagnose on a failure by default, which holds the run up to 10 minutes.
             arguments: ["test-without-building"] + arguments + onlyTesting
+              + (arguments.contains("-collect-test-diagnostics") ? [] : ["-collect-test-diagnostics", "never"])
               + options.iterationArguments(retry: run.retry)
               + ["-resultBundlePath", setup.artifacts.appending(path: "\(name).xcresult").path],
             directory: setup.directory, log: setup.artifacts.appending(path: "\(name).log"),
