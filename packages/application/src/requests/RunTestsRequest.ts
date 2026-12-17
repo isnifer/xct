@@ -9,6 +9,15 @@ export default class RunTestsRequest extends Schema.Class<
   Brand.Brand<'RunTestsRequest'>
 >('RunTestsRequest')({
   name: Schema.NonEmptyString,
+  /** Where xcodebuild runs: the directory of the configuration, or of the Swift package the run tests. */
+  directory: Schema.NonEmptyString,
+  /** The project or workspace xcodebuild opens; none for a Swift package, which its directory is. */
+  container: Schema.NullOr(
+    Schema.Union([
+      Schema.TaggedStruct('Project', { path: Schema.NonEmptyString }),
+      Schema.TaggedStruct('Workspace', { path: Schema.NonEmptyString }),
+    ]),
+  ),
   scheme: Schema.NonEmptyString,
   destination: Schema.NonEmptyString,
   passesWithNoTests: Schema.Boolean,

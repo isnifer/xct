@@ -17,7 +17,7 @@ import explainTestRunExit from '#infrastructure/xcodebuild/explainTestRunExit'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
-import XcodebuildProject from '#infrastructure/xcodebuild/XcodebuildProject'
+import XcodebuildArtifacts from '#infrastructure/xcodebuild/XcodebuildArtifacts'
 import attachExportedFiles from '#infrastructure/xcresult/attachExportedFiles'
 import AttachmentsManifest from '#infrastructure/xcresult/AttachmentsManifest'
 import BuildErrors from '#infrastructure/xcresult/BuildErrors'
@@ -41,7 +41,7 @@ const decodeTestResults = Schema.decodeEffect(Schema.fromJsonString(TestResults)
 const XcodebuildTestRunner = Layer.effect(
   TestRunner,
   Effect.gen(function* () {
-    const project = yield* XcodebuildProject
+    const artifactsRoot = yield* XcodebuildArtifacts
     const fileSystem = yield* FileSystem.FileSystem
     const spawner = yield* ChildProcessSpawner
     const services = yield* Effect.context<FileSystem.FileSystem | ChildProcessSpawner>()
@@ -53,7 +53,7 @@ const XcodebuildTestRunner = Layer.effect(
       run: (request, stop) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const artifacts = `${project.artifacts}/${request.name}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
+            const artifacts = `${artifactsRoot.directory}/${request.name}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
             const buildBundle = `${artifacts}/build.xcresult`
             const buildLog = `${artifacts}/build.log`
             const stream = `${artifacts}/test-stream.json`
@@ -61,12 +61,18 @@ const XcodebuildTestRunner = Layer.effect(
             const testLog = `${artifacts}/test.log`
             const attachments = `${artifacts}/attachments`
             const target = [
+              ...(request.container === null
+                ? []
+                : Match.valueTags(request.container, {
+                    Project: ({ path }) => ['-project', path],
+                    Workspace: ({ path }) => ['-workspace', path],
+                  })),
               '-scheme',
               request.scheme,
               '-destination',
               request.destination,
               '-derivedDataPath',
-              `${project.artifacts}/DerivedData`,
+              `${artifactsRoot.directory}/DerivedData`,
             ]
             yield* fileSystem.remove(artifacts, { recursive: true, force: true })
             yield* fileSystem.makeDirectory(artifacts, { recursive: true })
@@ -79,7 +85,7 @@ const XcodebuildTestRunner = Layer.effect(
 
             const build = yield* startXcodebuild({
               arguments: ['build-for-testing', ...target, '-resultBundlePath', buildBundle],
-              directory: project.directory,
+              directory: request.directory,
               log: buildLog,
               testEnvironment: {},
             })
@@ -157,7 +163,7 @@ const XcodebuildTestRunner = Layer.effect(
                 '-resultBundlePath',
                 bundle,
               ],
-              directory: project.directory,
+              directory: request.directory,
               log: testLog,
               testEnvironment: request.testEnvironment,
             })

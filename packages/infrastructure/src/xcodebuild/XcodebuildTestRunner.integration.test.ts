@@ -12,7 +12,7 @@ import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Stream from 'effect/Stream'
-import XcodebuildProject from './XcodebuildProject'
+import XcodebuildArtifacts from './XcodebuildArtifacts'
 import XcodebuildTestRunner from './XcodebuildTestRunner'
 
 const FIXTURES = `${import.meta.dirname}/../../../../Fixtures`
@@ -31,6 +31,7 @@ const runFixture = (
     stop = 'never',
     leftByAnEarlierRun = [],
     blockAttachments = false,
+    container = null,
   }: {
     testEnvironment?: Record<string, string>
     rerun?: RunTestsRequest['rerun']
@@ -38,6 +39,7 @@ const runFixture = (
     stop?: Stop
     leftByAnEarlierRun?: ReadonlyArray<string>
     blockAttachments?: boolean
+    container?: RunTestsRequest['container']
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -57,9 +59,7 @@ const runFixture = (
     const runner = yield* TestRunner.pipe(
       Effect.provide(
         XcodebuildTestRunner.pipe(
-          Layer.provide(
-            Layer.succeed(XcodebuildProject, { directory: `${FIXTURES}/${fixture}`, artifacts }),
-          ),
+          Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: artifacts })),
         ),
       ),
     )
@@ -74,6 +74,8 @@ const runFixture = (
         .run(
           RunTestsRequest.make({
             name: fixture,
+            directory: `${FIXTURES}/${fixture}`,
+            container,
             scheme,
             destination: 'platform=macOS',
             passesWithNoTests: false,
@@ -365,6 +367,39 @@ layer(BunServices.layer, { excludeTestServices: true })(
               issue.message.startsWith('cannot export the attachments of the failed tests: '),
             ),
           ]).toStrictEqual([[[], []], [true]])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'opens the project a run names',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('App', 'Nope', {
+            container: { _tag: 'Project', path: `${FIXTURES}/App/App.xcodeproj` },
+          })
+
+          expect(stopped.errors.map(issue => issue.message)).toStrictEqual([
+            'The project named "App" does not contain a scheme named "Nope". The "-list" option can be used to find the names of the schemes in the project.',
+          ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'opens the workspace a run names',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('App', 'Nope', {
+            container: {
+              _tag: 'Workspace',
+              path: `${FIXTURES}/App/App.xcodeproj/project.xcworkspace`,
+            },
+          })
+
+          expect(stopped.errors.map(issue => issue.message)).toStrictEqual([
+            'The workspace named "App" does not contain a scheme named "Nope". The "-list" option can be used to find the names of the schemes in the workspace.',
+          ])
         }),
       BUILD_AND_TEST_TIMEOUT,
     )

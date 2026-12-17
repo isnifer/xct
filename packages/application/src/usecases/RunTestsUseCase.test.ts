@@ -28,6 +28,8 @@ const attempt = (identifier: string, status: 'passed' | 'failed') =>
   })
 const request = RunTestsRequest.make({
   name: 'unit · iphone',
+  directory: '/work',
+  container: null,
   scheme: 'Sample',
   destination: 'iPhone 18 Pro, iOS 27.3',
   passesWithNoTests: false,
