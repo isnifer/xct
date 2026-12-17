@@ -716,7 +716,9 @@ private func problems(_ json: String) -> [String] {
     finish("a()", .passed, after: 10)
     finish("b()", .failed, after: 10)
     finish("c()", .passed, after: 5)
+    // A retry of b() that passes: four tests, not five, and none failed.
+    finish("b()", .passed, after: 1)
     finish("d()", .passed, after: 15)
-    #expect(lines == [" building for testing…", " 2 tests done, 1 failed", " 4 tests done, 1 failed"])
+    #expect(lines == [" building for testing…", " 2 tests done, 1 failed", " 4 tests done, 0 failed"])
   }
 }

@@ -74,8 +74,8 @@ public final class TextReporter: Reporter {
   private let progressInterval: TimeInterval
   private let now: () -> Date
   private var shownAt: Date
-  private var done = 0
-  private var failed = 0
+  /// The last outcome of each test that finished: a retried test finishes once per attempt.
+  private var finished: [String: TestStatus] = [:]
 
   public init(
     style: Style, verbose: Bool, minimal: Bool = false, directory: String = FileManager.default.currentDirectoryPath,
@@ -104,7 +104,7 @@ public final class TextReporter: Reporter {
   public func building() {
     if minimal { return }
     write(style.dim(" \(prefix)building for testing…"))
-    (shownAt, done, failed) = (now(), 0, 0)
+    (shownAt, finished) = (now(), [:])
   }
 
   private var prefix: String { tag.map { "\(style.bold($0)) " } ?? "" }
@@ -115,10 +115,10 @@ public final class TextReporter: Reporter {
       write(" \(mark(test.status)) \(prefix)\(test.id) \(duration(of: test))")
       return
     }
-    done += 1
-    if test.status == .failed { failed += 1 }
+    finished[test.id] = test.status
     if now().timeIntervalSince(shownAt) >= progressInterval {
-      write(style.dim(" \(prefix)\(done) test\(done == 1 ? "" : "s") done, \(failed) failed"))
+      let failed = finished.values.count { $0 == .failed }
+      write(style.dim(" \(prefix)\(finished.count) test\(finished.count == 1 ? "" : "s") done, \(failed) failed"))
       shownAt = now()
     }
     let key = test.target + "/" + test.suite
