@@ -87,6 +87,7 @@ const pressCtrlCAfterTheFirstTest = (times: number) =>
   }).pipe(Effect.provide(BunServices.layer))
 
 const WAITING = 'waiting for file changes'
+const SHOW_CURSOR = '\u001B[?25h'
 const startWatch = (...args: ReadonlyArray<string>) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -339,6 +340,38 @@ describe('xct', () => {
           ),
         ]).toStrictEqual([78, true])
       }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'quits xct sim cleanly when its terminal hangs up, as Rex does when it closes the pane',
+    () =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(`${import.meta.dirname}/../dist/xct`, ['sim', 'apple-tv'], {
+            cwd: APP,
+          }),
+        )
+        const waiting = yield* Deferred.make<void>()
+        const stdout = yield* handle.stdout.pipe(
+          Stream.decodeText,
+          Stream.tap(text =>
+            text.includes('apple-tv: waiting for')
+              ? Deferred.succeed(waiting, undefined)
+              : Effect.void,
+          ),
+          Stream.mkString,
+          Effect.forkChild,
+        )
+        yield* Deferred.await(waiting)
+        process.kill(Number(handle.pid), 'SIGHUP')
+
+        expect([
+          yield* handle.exitCode,
+          (yield* Fiber.join(stdout)).endsWith(SHOW_CURSOR),
+        ]).toStrictEqual([0, true])
+      }).pipe(Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
 

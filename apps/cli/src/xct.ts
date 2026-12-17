@@ -546,6 +546,7 @@ Command.runWith(xct, { version: packageJson.version })(
     fiber.addObserver(exit => {
       process.removeListener('SIGINT', onSignal)
       process.removeListener('SIGTERM', onSignal)
+      process.removeListener('SIGHUP', onSignal)
       teardown(exit, code => {
         if (signals > 0 || code !== 0) {
           process.exit(code)
@@ -554,5 +555,6 @@ Command.runWith(xct, { version: packageJson.version })(
     })
     process.on('SIGINT', onSignal)
     process.on('SIGTERM', onSignal)
+    process.on('SIGHUP', onSignal)
   }),
 )
