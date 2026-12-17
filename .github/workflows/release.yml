@@ -10,6 +10,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Without the secret the release still gets its binaries, and the npm packages are published by hand.
+    env:
+      NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,10 +30,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - run: bun apps/cli/src/npm/packNpm.ts
       # The platform packages go first: the launcher's optionalDependencies name them by version.
-      - run: |
+      - if: env.NPM_CONFIG_TOKEN != ''
+        run: |
           tag=${{ github.event.release.prerelease && 'next' || 'latest' }}
           for package in xct-darwin-arm64 xct-darwin-x64 xct; do
             (cd "apps/cli/dist/npm/$package" && bun publish --access public --tag "$tag")
           done
-        env:
-          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
