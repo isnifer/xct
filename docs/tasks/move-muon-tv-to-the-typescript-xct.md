@@ -16,7 +16,7 @@ area: apps/cli, packages
 
 ## Steps
 
-1. muon-tv: its `mise.toml` takes `"github:isnifer/xct" = "0.17.0-rc.2"`, the exact version, which mise installs before its minimum release age; `xct.config.ts` instead of `xct.config.json`, its `AGENTS.md` names it, and every `mise run test:*` task counts the same tests as the Swift xct on the same commit. Physical devices are first tested here, on muon-tv's Apple TV, by its owner.
+1. muon-tv runs on `0.17.0-rc.2` and counts the same tests as the Swift xct on every run (1148 on the Mac and the simulators, 16 on the Apple TV). Left: the player UI tests that fail on both xcts in one full run out of one (`PlayerMenuTests` on the Apple TV simulator, `PlayerTests` on iPad or iPhone), and `TrailerTests` on the physical Apple TV, where Cancel of the system's offer to open YouTube holds focus but the test's `hasFocus` query does not see it.
 
 ## Acceptance criteria
 
