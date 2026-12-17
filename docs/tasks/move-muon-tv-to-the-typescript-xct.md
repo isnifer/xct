@@ -13,6 +13,7 @@ area: apps/cli, packages
 - 2026-12-17: muon-tv takes pre-releases `v0.17.0-rc.N` built from the `effect` branch, installed by mise from the release's binaries; `effect` merges into `master` once muon-tv runs on them.
 - 2026-12-17: until the last step the slices are checked on the fixtures of xct; muon-tv runs once at the end, at a time agreed beforehand, and its physical Apple TV is checked by its owner.
 - 2026-12-17: Rex comes after this plan, as one of the surfaces the runs stream to: the screen of the device and the log.
+- 2026-12-17: once muon-tv passes, `effect` merges into `master` and 0.17.0 ships to npm; then Rex panes as the Swift xct has them, a full test run, and the Swift xct is dropped.
 
 ## Steps
 
