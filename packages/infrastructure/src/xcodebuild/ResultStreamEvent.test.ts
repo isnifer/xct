@@ -62,20 +62,6 @@ layer(BunFileSystem.layer)('the result stream xcodebuild writes', it => {
     }),
   )
 
-  it.effect.each([
-    { status: 'Success', is: 'passed' },
-    { status: 'Failure', is: 'failed' },
-    { status: 'Expected Failure', is: 'expectedFailure' },
-    { status: 'Skipped', is: 'skipped' },
-  ] as const)('reads $status as $is', ({ status, is }) =>
-    Effect.gen(function* () {
-      const lines = yield* recorded
-      const attempt = lines[0].replace('"_value":"Success"', `"_value":"${status}"`)
-
-      expect(decode(attempt)).toMatchObject({ status: is })
-    }),
-  )
-
   it.effect(
     'refuses a finished test whose status it does not know, instead of reading it as some other event',
     () =>

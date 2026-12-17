@@ -1,19 +1,12 @@
 import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import TestId from '@xct/domain/value-objects/TestId'
-import type TestStatus from '@xct/domain/value-objects/TestStatus'
 import * as Duration from 'effect/Duration'
 import * as Schema from 'effect/Schema'
 import * as SchemaGetter from 'effect/SchemaGetter'
+import XcodeTestStatus from '#infrastructure/XcodeTestStatus'
 
 /** xcodebuild wraps every value of its result stream in `{ "_type": …, "_value": … }`. */
 const wrapped = <S extends Schema.Top>(value: S) => Schema.Struct({ _value: value })
-
-const status = {
-  'Success': 'passed',
-  'Failure': 'failed',
-  'Expected Failure': 'expectedFailure',
-  'Skipped': 'skipped',
-} as const satisfies Record<string, TestStatus>
 
 /** `test://com.apple.xcode/<container>/<target>/…`: the target is the URL's second path segment. */
 const targetOf = (url: string) => new URL(url).pathname.split('/')[2] ?? ''
@@ -31,7 +24,14 @@ const TestFinished = Schema.Struct({
         ),
       ),
       duration: wrapped(Schema.FiniteFromString),
-      testStatus: wrapped(Schema.Literals(['Success', 'Failure', 'Skipped', 'Expected Failure'])),
+      testStatus: wrapped(
+        Schema.Literals([
+          'Success',
+          'Failure',
+          'Skipped',
+          'Expected Failure',
+        ] satisfies ReadonlyArray<keyof typeof XcodeTestStatus>),
+      ),
     }),
   }),
 }).pipe(
@@ -39,7 +39,7 @@ const TestFinished = Schema.Struct({
     decode: SchemaGetter.transform(({ structuredPayload: { test } }) =>
       TestAttempt.make({
         id: TestId.fromIdentifier(targetOf(test.identifierURL._value), test.identifier._value),
-        status: status[test.testStatus._value],
+        status: XcodeTestStatus[test.testStatus._value],
         duration: Duration.seconds(test.duration._value),
       }),
     ),
