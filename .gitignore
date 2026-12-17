@@ -5,3 +5,6 @@ Fixtures/*/.swiftpm/
 
 node_modules/
 *.tsbuildinfo
+apps/cli/dist/
+# Left by every bun build --compile until https://github.com/oven-sh/bun/issues/14020 is fixed
+*.bun-build

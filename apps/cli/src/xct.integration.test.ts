@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from 'node:util'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import { describe, expect, it } from '@effect/vitest'
 import * as Effect from 'effect/Effect'
+import * as FileSystem from 'effect/FileSystem'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import * as Stream from 'effect/Stream'
@@ -10,11 +11,11 @@ const SAMPLE = `${import.meta.dirname}/../../../Fixtures/Sample`
 const BUILD_AND_TEST_TIMEOUT = 600_000
 const isOff = Bun.env.XCT_INTEGRATION === undefined
 
-const xct = (...args: ReadonlyArray<string>) =>
+const xctIn = (directory: string, ...args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const handle = yield* spawner.spawn(
-      ChildProcess.make('bun', [`${import.meta.dirname}/xct.ts`, ...args], { cwd: SAMPLE }),
+      ChildProcess.make(`${import.meta.dirname}/../dist/xct`, args, { cwd: directory }),
     )
     const [stdout, stderr, exitCode] = yield* Effect.all(
       [
@@ -30,6 +31,7 @@ const xct = (...args: ReadonlyArray<string>) =>
       exitCode,
     }
   }).pipe(Effect.provide(BunServices.layer))
+const xct = (...args: ReadonlyArray<string>) => xctIn(SAMPLE, ...args)
 
 describe('xct', () => {
   it.effect.skipIf(isOff)(
@@ -81,6 +83,27 @@ describe('xct', () => {
           ),
         ]).toStrictEqual([78, true])
       }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'reads a configuration that imports defineConfig in a project with no node_modules',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const project = yield* fileSystem.makeTempDirectoryScoped()
+        yield* fileSystem.writeFileString(
+          `${project}/xct.config.ts`,
+          "import { defineConfig } from '@isnifer/xct'\n\nexport default defineConfig({ macs: { mac: {} }, runs: [{ name: 'unit', devices: ['mac'] }] })\n",
+        )
+
+        const { stdout, stderr, exitCode } = yield* xctIn(project, '--run', 'nope')
+
+        expect([
+          exitCode,
+          `${stdout}${stderr}`.includes('no run "nope"; runs: unit'),
+        ]).toStrictEqual([78, true])
+      }).pipe(Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
 })

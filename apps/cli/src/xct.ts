@@ -2,6 +2,7 @@
 import { homedir } from 'node:os'
 import * as BunRuntime from '@effect/platform-bun/BunRuntime'
 import * as BunServices from '@effect/platform-bun/BunServices'
+import defineConfig from '@xct/application/config/defineConfig'
 import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import RunEvents from '@xct/application/services/RunEvents'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
@@ -116,6 +117,13 @@ const xct = Command.make(
     'Run XCTest and Swift Testing tests of Apple platform projects, like vitest.',
   ),
 )
+
+Bun.plugin({
+  name: '@isnifer/xct',
+  setup(build) {
+    build.module('@isnifer/xct', () => ({ exports: { defineConfig }, loader: 'object' }))
+  },
+})
 
 xct.pipe(
   Command.run({ version: packageJson.version }),

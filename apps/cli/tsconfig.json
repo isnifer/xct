@@ -15,6 +15,7 @@
           "@effect/platform-bun",
           "effect/cli",
           "effect/Path",
+          "effect/FileSystem",
           "effect/process/ChildProcess",
           "effect/process/ChildProcessSpawner"
         ]
