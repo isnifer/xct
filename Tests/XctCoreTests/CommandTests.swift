@@ -313,16 +313,18 @@ struct CommandTests {
   func uiTestsOfBothFrameworksAreCountedAcrossARunnerRelaunch() throws {
     let passing = try xct(["--run", "ui"], in: "App")
     #expect(passing.status == 0)
-    #expect(passing.output.contains(" Tests     13 passed | 1 skipped (14)"))
-    #expect(passing.output.contains(" Tests     12 passed | 2 skipped (14)"))
+    #expect(passing.output.contains(" ✓ ui · iphone · 13 passed | 1 skipped (14)"))
+    #expect(passing.output.contains(" ✓ ui · apple-tv · 12 passed | 2 skipped (14)"))
+    #expect(passing.output.contains(" Tests     25 passed | 3 skipped (28)"))
     let failing = try xct(["--run", "ui-failing"], in: "App")
     #expect(failing.status == 1)
-    #expect(failing.output.contains("FAIL AppUITests/CounterXCTests/testFailsOnPurpose()"))
-    #expect(failing.output.contains("FAIL AppUITests/ServerSuiteTests/readsAMissingElement()"))
+    #expect(failing.output.contains("FAIL AppUITests/CounterXCTests/testFailsOnPurpose() ui-failing · iphone"))
+    #expect(failing.output.contains("FAIL AppUITests/ServerSuiteTests/readsAMissingElement() ui-failing · apple-tv"))
     #expect(failing.output.contains("/ui-failing-iphone/attachments/"))
     #expect(failing.output.contains(".mp4"))
-    #expect(failing.output.contains(" Tests     4 failed | 9 passed | 1 skipped (14)"))
-    #expect(failing.output.contains(" Tests     4 failed | 8 passed | 2 skipped (14)"))
+    #expect(failing.output.contains(" × ui-failing · iphone · 4 failed | 9 passed | 1 skipped (14)"))
+    #expect(failing.output.contains(" × ui-failing · apple-tv · 4 failed | 8 passed | 2 skipped (14)"))
+    #expect(failing.output.contains(" Tests     8 failed | 17 passed | 3 skipped (28)"))
   }
 
   static func xcodeIsAtLeast(_ version: String) throws -> Bool {

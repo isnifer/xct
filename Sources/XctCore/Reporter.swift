@@ -132,38 +132,130 @@ public final class TextReporter: Reporter {
     if !verbose { flush(target + "/" + suite) }
   }
 
+  /// Alone, a run's whole report. With other devices testing at once, one line: the report of all of them comes once
+  /// at the end, in `finished`.
   public func runFinished(_ report: RunReport) {
     order.forEach(flush)
     order = []
-    // One write, so the report of a device that finished is not cut by the live lines of another.
-    var block: [String] = []
-    let write = { block.append($0) }
-    defer { if !block.isEmpty { self.write(block.joined(separator: "\n")) } }
-    if tag != nil { write("\n\(style.badge("END", "44")) \(header)") }
+    if tag != nil {
+      write(" \(mark(report)) \(report.name) \(style.dim("·")) \(summary(of: report))")
+      return
+    }
+    var lines = details(of: report, label: nil)
+    if report.outcome != .buildFailed {
+      if minimal, report.tests.contains(where: { $0.status == .failed }) { lines.append(style.dim(" rerun: xct --last-failed")) }
+      lines += totals(of: [report])
+    }
+    write(lines.joined(separator: "\n"))
+  }
+
+  /// Several devices: what failed in every run, a line per run, then the counts of all runs. With `--iterations`:
+  /// which tests failed in which passes, then the passes that failed.
+  public func finished(_ reports: [RunReport]) {
+    if Set(reports.map(\.destination)).count > 1 {
+      var lines: [String] = []
+      let failed = reports.reduce(0) { $0 + $1.tests.count { $0.status == .failed } }
+      if failed > 0 || reports.contains(where: { !$0.errors.isEmpty && $0.outcome != .buildFailed }) {
+        lines.append("\n" + style.red("⎯⎯⎯ Failed Tests \(failed) ⎯⎯⎯"))
+      }
+      for report in reports { lines += details(of: report, label: report.name) }
+      if minimal, failed > 0 { lines.append(style.dim(" rerun: xct --last-failed")) }
+      lines.append("")
+      for report in reports { lines.append(" \(mark(report)) \(report.name) \(style.dim("·")) \(summary(of: report))") }
+      lines += totals(of: reports)
+      write(lines.joined(separator: "\n"))
+    }
+    iterationsSummary(reports)
+  }
+
+  private func mark(_ report: RunReport) -> String {
+    switch report.outcome {
+    case .passed: mark(.passed)
+    case .noTests, .interrupted: mark(.skipped)
+    default: mark(.failed)
+    }
+  }
+
+  /// A run in one line: its counts and how long it took.
+  private func summary(of report: RunReport) -> String {
+    if report.outcome == .buildFailed { return style.red("build failed") }
+    let time = minimal ? "" : " " + style.dim(formatDuration(report.buildDuration + report.testDuration))
+    return counts(of: [report]) + time
+  }
+
+  private func counts(of reports: [RunReport]) -> String {
+    let tests = reports.flatMap(\.tests)
+    let failed = tests.count { $0.status == .failed }
+    let flaky = tests.count { $0.failedAttempts > 0 }
+    let skipped = tests.count { $0.status == .skipped }
+    var counts: [String] = []
+    if failed > 0 { counts.append(style.red("\(failed) failed")) }
+    counts.append(style.green("\(tests.count { $0.status == .passed }) passed"))
+    if flaky > 0 { counts.append(style.yellow("\(flaky) flaky")) }
+    if skipped > 0 { counts.append(style.yellow("\(skipped) skipped")) }
+    return counts.joined(separator: style.dim(" | ")) + " " + style.dim("(\(tests.count))")
+  }
+
+  /// The Tests, Snapshots and Duration lines. Devices test at once and a device's runs one after another: the runs
+  /// take as long as the device that took longest.
+  private func totals(of reports: [RunReport]) -> [String] {
+    var lines = [""]
+    if reports.count == 1, reports[0].outcome == .noTests { lines.append(style.yellow(" No test found")) }
+    if reports.contains(where: { $0.outcome == .interrupted }) { lines.append(style.yellow(" Interrupted")) }
+    lines.append(" \(style.dim("Tests"))     \(counts(of: reports))")
+    let entries = reports.flatMap(\.snapshots.entries)
+    if !entries.isEmpty {
+      let snapshots = [
+        (Snapshots.Change.written, style.green), (.updated, style.green), (.failed, style.red),
+      ].compactMap { change, paint in
+        let count = entries.count { $0.change == change }
+        return count > 0 ? paint("\(count) \(change.rawValue)") : nil
+      }
+      lines.append(" \(style.dim("Snapshots")) \(snapshots.joined(separator: style.dim(" | ")))")
+    }
+    if minimal { return lines }
+    if reports.count == 1 {
+      let report = reports[0]
+      lines.append(
+        " \(style.dim("Duration"))  \(formatDuration(report.buildDuration + report.testDuration)) "
+          + style.dim("(build \(formatDuration(report.buildDuration)), tests \(formatDuration(report.testDuration)))"))
+    } else {
+      let byDevice = Dictionary(grouping: reports, by: \.destination).values
+      let longest = byDevice.map { $0.reduce(0) { $0 + $1.buildDuration + $1.testDuration } }.max() ?? 0
+      lines.append(" \(style.dim("Duration"))  \(formatDuration(longest))")
+    }
+    return lines
+  }
+
+  /// What a run leaves to read: a failed build, the failed tests and errors, written snapshots, flaky tests and
+  /// coverage. `label` names the run when several are reported together.
+  private func details(of report: RunReport, label: String?) -> [String] {
+    var lines: [String] = []
+    let write = { lines.append($0) }
+    let name = label.map { " " + style.dim($0) } ?? ""
     if report.outcome == .buildFailed {
-      write("\n\(style.badge("BUILD FAILED", "41")) \(report.scheme)")
+      write("\n\(style.badge("BUILD FAILED", "41")) \(report.scheme)\(name)")
       report.errors.forEach { write(" \(style.red("×")) \(describe($0))") }
       write(style.dim(" log: \(report.logPath)"))
-      return
+      return lines
     }
     let failed = report.tests.filter { $0.status == .failed }
     if !failed.isEmpty || !report.errors.isEmpty {
-      write("\n" + style.red("⎯⎯⎯ Failed Tests \(failed.count) ⎯⎯⎯"))
+      if label == nil { write("\n" + style.red("⎯⎯⎯ Failed Tests \(failed.count) ⎯⎯⎯")) }
       for test in failed {
-        write("\n\(style.badge("FAIL", "41")) \(test.id)")
+        write("\n\(style.badge("FAIL", "41")) \(test.id)\(name)")
         test.issues.forEach { write(describe($0)) }
         test.attachments.forEach { write(style.dim("  attachment: \($0)")) }
       }
-      for error in report.errors { write("\n\(style.badge("ERROR", "41")) \(describe(error))") }
+      for error in report.errors { write("\n\(style.badge("ERROR", "41"))\(name) \(describe(error))") }
       write(style.dim("\n log: \(report.logPath)"))
-      if minimal, !failed.isEmpty { write(style.dim(" rerun: xct --last-failed")) }
     }
     let recorded = report.snapshots.entries.filter { $0.change != .failed }
     if !recorded.isEmpty {
       write("")
       for entry in recorded {
         let file = entry.file.map { $0.hasPrefix(directory + "/") ? String($0.dropFirst(directory.count + 1)) : $0 }
-        write(" \(style.green(entry.change == .written ? "+" : "~")) \(entry.test)" + (file.map { style.dim(" ❯ \($0)") } ?? ""))
+        write(" \(style.green(entry.change == .written ? "+" : "~")) \(entry.test)\(name)" + (file.map { style.dim(" ❯ \($0)") } ?? ""))
       }
     }
     let flaky = report.tests.filter { $0.failedAttempts > 0 }
@@ -171,13 +263,13 @@ public final class TextReporter: Reporter {
       write("")
       for test in flaky {
         let attempts = "\(test.failedAttempts) failed attempt\(test.failedAttempts == 1 ? "" : "s")"
-        write(" \(style.yellow("↻")) \(test.id) \(style.dim("passed after \(attempts)"))")
+        write(" \(style.yellow("↻")) \(test.id)\(name) \(style.dim("passed after \(attempts)"))")
         test.issues.first.map { write(style.dim("   \($0.message.prefix { $0 != "\n" })")) }
       }
     }
     if let coverage = report.coverage {
       write("")
-      write(" \(style.dim("% Lines"))")
+      write(" \(style.dim("% Lines"))\(name)")
       for target in coverage.targets {
         let percent = target.executableLines == 0 ? 100 : Double(target.coveredLines) * 100 / Double(target.executableLines)
         write(" \(String(format: "%6.2f%%", percent))  \(target.name) \(style.dim("(\(target.coveredLines)/\(target.executableLines))"))")
@@ -187,34 +279,10 @@ public final class TextReporter: Reporter {
         " \(coverage.meetsThreshold ? style.green(total) : style.red(total))  all \(style.dim("(\(coverage.coveredLines)/\(coverage.executableLines))"))"
           + (coverage.threshold.map { style.dim(", needs \(String(format: "%g", $0))%") } ?? ""))
     }
-    var counts: [String] = []
-    if !failed.isEmpty { counts.append(style.red("\(failed.count) failed")) }
-    counts.append(style.green("\(report.count(.passed)) passed"))
-    if !flaky.isEmpty { counts.append(style.yellow("\(flaky.count) flaky")) }
-    if report.count(.skipped) > 0 { counts.append(style.yellow("\(report.count(.skipped)) skipped")) }
-    write("")
-    switch report.outcome {
-    case .noTests: write(style.yellow(" No test found"))
-    case .interrupted: write(style.yellow(" Interrupted"))
-    default: break
-    }
-    write(" \(style.dim("Tests"))     \(counts.joined(separator: style.dim(" | "))) \(style.dim("(\(report.tests.count))"))")
-    if !report.snapshots.entries.isEmpty {
-      let snapshots = [
-        (Snapshots.Change.written, style.green), (.updated, style.green), (.failed, style.red),
-      ].compactMap { change, paint in
-        report.snapshots.count(change) > 0 ? paint("\(report.snapshots.count(change)) \(change.rawValue)") : nil
-      }
-      write(" \(style.dim("Snapshots")) \(snapshots.joined(separator: style.dim(" | ")))")
-    }
-    if minimal { return }
-    write(
-      " \(style.dim("Duration"))  \(formatDuration(report.buildDuration + report.testDuration)) "
-        + style.dim("(build \(formatDuration(report.buildDuration)), tests \(formatDuration(report.testDuration)))"))
+    return lines
   }
 
-  /// With `--iterations`: which tests failed in which passes, then the passes that failed.
-  public func finished(_ reports: [RunReport]) {
+  private func iterationsSummary(_ reports: [RunReport]) {
     let passes = Dictionary(grouping: reports.filter { $0.iteration != nil }) { $0.iteration! }
     guard !passes.isEmpty else { return }
     var failures: [String: [Int]] = [:]

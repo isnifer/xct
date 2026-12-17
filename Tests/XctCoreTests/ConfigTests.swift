@@ -468,7 +468,7 @@ private func problems(_ json: String) -> [String] {
     #expect(!FileWatcher.isIgnored("/work/Sources/App/View.swift"))
   }
 
-  @Test func aDeviceTestingNextToOthersTagsItsLinesAndRepeatsItsRunOverItsReport() {
+  @Test func aDeviceTestingNextToOthersTagsItsLinesAndEndsItsRunInOneLine() {
     var lines: [String] = []
     let reporter = TextReporter(style: Style(colors: false), verbose: false, tag: "ipad") { lines.append($0) }
     let passed = TestResult(id: "T/S/a()", target: "T", suite: "S", name: "a()", status: .passed, duration: 0.1, issues: [])
@@ -485,14 +485,47 @@ private func problems(_ json: String) -> [String] {
         "\nRUN ui · App · ipad · iOS 27.0",
         " ipad building for testing…",
         " ✓ ipad T/S (1 test) 100ms",
-        [
-          "\nEND ui · App · ipad · iOS 27.0",
-          "",
-          " Tests     1 passed (1)",
-          " Duration  3.00s (build 1.00s, tests 2.00s)",
-        ].joined(separator: "\n"),
+        " ✓ ui · ipad · 1 passed (1) 3.00s",
       ])
   }
+
+  /// Like vitest's one summary over all its workers: what failed on every device, a line per run, then the counts of
+  /// all runs and the time of the device that took longest.
+  @Test func runsOnSeveralDevicesEndInOneReport() {
+    var lines: [String] = []
+    let reporter = TextReporter(style: Style(colors: false), verbose: false, directory: "/work") { lines.append($0) }
+    let passed = TestResult(id: "T/S/a()", target: "T", suite: "S", name: "a()", status: .passed, duration: 1, issues: [])
+    let failed = TestResult(
+      id: "T/S/b()", target: "T", suite: "S", name: "b()", status: .failed, duration: 1, issues: [Issue(message: "boom")])
+    reporter.finished([
+      RunReport(
+        name: "ui · ipad", scheme: "App", destination: "ipad · iOS 27.0", outcome: .failed, buildDuration: 10,
+        testDuration: 50, tests: [passed, failed], errors: [], logPath: "/logs/ipad.log", resultBundlePath: nil),
+      RunReport(
+        name: "ui · tv", scheme: "App", destination: "tv · tvOS 27.0", outcome: .passed, buildDuration: 5,
+        testDuration: 20, tests: [passed], errors: [], logPath: "/logs/tv.log", resultBundlePath: nil),
+      RunReport(
+        name: "unit · tv", scheme: "App", destination: "tv · tvOS 27.0", outcome: .passed, buildDuration: 5,
+        testDuration: 40, tests: [passed], errors: [], logPath: "/logs/tv-unit.log", resultBundlePath: nil),
+    ])
+    #expect(
+      lines == [
+        [
+          "\n⎯⎯⎯ Failed Tests 1 ⎯⎯⎯",
+          "\nFAIL T/S/b() ui · ipad",
+          "boom",
+          "\n log: /logs/ipad.log",
+          "",
+          " × ui · ipad · 1 failed | 1 passed (2) 1m 0s",
+          " ✓ ui · tv · 1 passed (1) 25.00s",
+          " ✓ unit · tv · 1 passed (1) 45.00s",
+          "",
+          " Tests     1 failed | 3 passed (4)",
+          " Duration  1m 10s",
+        ].joined(separator: "\n")
+      ])
+  }
+
 
   @Test func theTextReportShowsFailuresWithTheirSourceRelativeToTheDirectory() {
     var lines: [String] = []

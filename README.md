@@ -163,7 +163,8 @@ cannot see. Configuration problems and `xct doctor` name the fix in the message 
 ## Speed
 
 - Devices test at once, each in its own lane: a lane runs its device's runs in the order of the configuration. The live
-  lines carry the device's name, and each run's report follows when it ends, under `END`. The builds of one xct take
+  lines carry the device's name and a run ends in one line with its counts; when all are done, one report shows what
+  failed on every device, a line per run and the counts of all, like vitest's over its workers. The builds of one xct take
   turns, since they share the build folder and xcodebuild already uses every core; the tests overlap.
 - `workers` splits a run's suites between copies of the simulator.
 - Simulators stay booted between the runs of one xct and go down when it ends; watch keeps them up.
