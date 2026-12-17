@@ -25,12 +25,13 @@ describe(findLogErrors, () => {
     ])
   })
 
-  it('finds what testing failed for, as xcodebuild lists it under Testing failed', () => {
+  it('finds each reason testing failed for, once, as xcodebuild lists them under Testing failed', () => {
     expect(
       findLogErrors(
         [
           'Testing failed:',
           '\tEarly unexpected exit, operation never finished bootstrapping',
+          '\tThe test runner hung before establishing connection.',
           '\tEarly unexpected exit, operation never finished bootstrapping',
           '',
           '** TEST FAILED **',
@@ -42,6 +43,10 @@ describe(findLogErrors, () => {
     ).toStrictEqual([
       Issue.make({
         message: 'Early unexpected exit, operation never finished bootstrapping',
+        location: null,
+      }),
+      Issue.make({
+        message: 'The test runner hung before establishing connection.',
         location: null,
       }),
     ])
