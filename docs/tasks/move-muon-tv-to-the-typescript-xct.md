@@ -14,9 +14,8 @@ area: apps/cli, packages
 
 ## Steps
 
-1. muon-tv's `mise.toml` takes `"github:isnifer/xct" = "0.17.0"`.
-2. Rex panes, as the Swift xct has them.
-3. A full test run of xct and of muon-tv, then the Swift sources, their CI and their docs leave the repository.
+1. Rex panes, as the Swift xct has them.
+2. A full test run of xct and of muon-tv, then the Swift sources, their CI and their docs leave the repository.
 
 ## Acceptance criteria
 
