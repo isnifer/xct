@@ -116,5 +116,26 @@ layer(BunServices.layer, { excludeTestServices: true })(
         }),
       BUILD_AND_TEST_TIMEOUT,
     )
+
+    it.effect.skipIf(isOff)(
+      'stops a build of a scheme the package does not have with the error xcodebuild prints, not its exit code',
+      () =>
+        Effect.gen(function* () {
+          const { progress, stopped } = yield* runFixture('Sample', 'Nope')
+
+          expect([progress, stopped.ending, stopped.errors]).toStrictEqual([
+            [],
+            'buildFailed',
+            [
+              Issue.make({
+                message:
+                  'The workspace named "Sample" does not contain a scheme named "Nope". The "-list" option can be used to find the names of the schemes in the workspace.',
+                location: null,
+              }),
+            ],
+          ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
   },
 )

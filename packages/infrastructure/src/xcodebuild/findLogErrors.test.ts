@@ -1,0 +1,31 @@
+import { describe, expect, it } from '@effect/vitest'
+import Issue from '@xct/domain/value-objects/Issue'
+import findLogErrors from './findLogErrors'
+
+const NO_SCHEME =
+  'The workspace named "Sample" does not contain a scheme named "Nope". The "-list" option can be used to find the names of the schemes in the workspace.'
+
+describe(findLogErrors, () => {
+  it('finds the errors xcodebuild itself prints, once each, in their order', () => {
+    expect(
+      findLogErrors(
+        [
+          'Command line invocation:',
+          '    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild build-for-testing -scheme Nope',
+          '',
+          `xcodebuild: error: ${NO_SCHEME}`,
+          'xcodebuild: error: Unable to find a destination',
+          `xcodebuild: error: ${NO_SCHEME}`,
+          '',
+        ].join('\n'),
+      ),
+    ).toStrictEqual([
+      Issue.make({ message: NO_SCHEME, location: null }),
+      Issue.make({ message: 'Unable to find a destination', location: null }),
+    ])
+  })
+
+  it('finds nothing in a log where xcodebuild printed no error of its own', () => {
+    expect(findLogErrors('** BUILD FAILED **\n')).toStrictEqual([])
+  })
+})

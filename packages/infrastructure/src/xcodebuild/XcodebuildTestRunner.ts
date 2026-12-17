@@ -1,5 +1,6 @@
 import TestRunner from '@xct/application/ports/TestRunner'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
+import type Issue from '@xct/domain/value-objects/Issue'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
@@ -10,6 +11,7 @@ import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
+import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
 import XcodebuildProject from '#infrastructure/xcodebuild/XcodebuildProject'
@@ -18,6 +20,10 @@ import TestResults from '#infrastructure/xcresult/TestResults'
 
 /** The first schema version of `xcresulttool get test-results` with the source location of a failure. */
 const XCRESULT_SCHEMA_VERSION = '0.3.0'
+
+/** The error a result bundle holds for a build that failed before the compiler ran, such as a missing scheme. */
+const isExitCodeOnly = (issue: Issue) =>
+  issue.message.startsWith('xcodebuild encountered an error (')
 
 const decodeBuildErrors = Schema.decodeEffect(Schema.fromJsonString(BuildErrors))
 const decodeTestResults = Schema.decodeEffect(Schema.fromJsonString(TestResults))
@@ -40,6 +46,7 @@ const XcodebuildTestRunner = Layer.effect(
           Effect.gen(function* () {
             const artifacts = `${project.artifacts}/${request.name}`
             const buildBundle = `${artifacts}/build.xcresult`
+            const buildLog = `${artifacts}/build.log`
             const stream = `${artifacts}/test-stream.json`
             const bundle = `${artifacts}/test.xcresult`
             const target = [
@@ -58,12 +65,12 @@ const XcodebuildTestRunner = Layer.effect(
             const build = yield* startXcodebuild({
               arguments: ['build-for-testing', ...target, '-resultBundlePath', buildBundle],
               directory: project.directory,
-              log: `${artifacts}/build.log`,
+              log: buildLog,
               testEnvironment: {},
             })
             const [buildDuration, buildExitCode] = yield* Effect.timed(build.exitCode)
             if (buildExitCode !== 0) {
-              const errors = yield* decodeBuildErrors(
+              const bundleErrors = yield* decodeBuildErrors(
                 yield* spawner.string(
                   ChildProcess.make('xcrun', [
                     'xcresulttool',
@@ -74,13 +81,17 @@ const XcodebuildTestRunner = Layer.effect(
                   ]),
                 ),
               )
+              const logErrors = findLogErrors(yield* fileSystem.readFileString(buildLog))
               return Stream.make(
                 RunnerStopped.make({
                   ending: 'buildFailed',
                   buildDuration,
                   testDuration: Duration.zero,
                   tests: [],
-                  errors,
+                  errors:
+                    logErrors.length > 0
+                      ? [...bundleErrors.filter(issue => !isExitCodeOnly(issue)), ...logErrors]
+                      : bundleErrors,
                 }),
               )
             }
