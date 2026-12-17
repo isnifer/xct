@@ -9,7 +9,7 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "lint:effect": "effect-tsgo diagnostics --project tsconfig.json --format pretty"
+    "lint:effect": "bun --bun effect-tsgo diagnostics --project tsconfig.json --format pretty"
   },
   "dependencies": {
     "effect": "4.2.1"

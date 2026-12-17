@@ -7,14 +7,14 @@
   ],
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --build",
+    "typecheck": "bun --bun tsc --build",
     "build": "bun run --cwd apps/cli build",
-    "lint": "oxlint",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check",
+    "lint": "bun --bun oxlint",
+    "format": "bun --bun oxfmt",
+    "format:check": "bun --bun oxfmt --check",
     "test": "bun --bun vitest run",
     "test:integration": "bun run build && XCT_INTEGRATION=1 bun --bun vitest run",
-    "schema:suggestions": "bun scripts/fillSimulatorSuggestions.ts && oxfmt packages/application/src/config/knownSimulators.generated.ts"
+    "schema:suggestions": "bun scripts/fillSimulatorSuggestions.ts && bun --bun oxfmt packages/application/src/config/knownSimulators.generated.ts"
   },
   "devDependencies": {
     "@effect/tsgo": "0.78.0",
