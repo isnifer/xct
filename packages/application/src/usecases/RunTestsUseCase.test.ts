@@ -4,7 +4,9 @@ import TestResult from '@xct/domain/entities/TestResult'
 import LiveProgressLost from '@xct/domain/events/LiveProgressLost'
 import type RunEvent from '@xct/domain/events/RunEvent'
 import RunFinished from '@xct/domain/events/RunFinished'
+import SimulatorCopyTaken from '@xct/domain/events/SimulatorCopyTaken'
 import TestAttempted from '@xct/domain/events/TestAttempted'
+import Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
 import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import TestId from '@xct/domain/value-objects/TestId'
@@ -21,6 +23,7 @@ import NoScheme from '#application/errors/NoScheme'
 import NotPortedYet from '#application/errors/NotPortedYet'
 import SeveralSchemes from '#application/errors/SeveralSchemes'
 import SchemeCatalog from '#application/ports/SchemeCatalog'
+import SimulatorPool from '#application/ports/SimulatorPool'
 import TestRunner from '#application/ports/TestRunner'
 import XctConfigSource from '#application/ports/XctConfigSource'
 import RunnerRequest from '#application/requests/RunnerRequest'
@@ -44,7 +47,10 @@ const choice = (runs: ReadonlyArray<string> = []) =>
     devices: [],
     physical: false,
     passWithNoTests: false,
+    filters: [],
+    xcodebuildArgs: [],
   })
+const THIS_MAC = Destination.make({ argument: 'platform=macOS', label: 'macOS' })
 const unitOnMac = RunnerRequest.make({
   name: 'unit · mac',
   root: '/work',
@@ -52,13 +58,16 @@ const unitOnMac = RunnerRequest.make({
   directory: '/work',
   container: null,
   scheme: 'Sample',
-  destination: 'platform=macOS',
+  destinations: [THIS_MAC],
+  filters: [],
   passesWithNoTests: false,
   iteration: null,
   xcodebuildArgs: [],
   testEnvironment: {},
   rerun: null,
 })
+const byName = (a: { readonly name: string }, b: { readonly name: string }) =>
+  a.name.localeCompare(b.name)
 const adds = attempt('ArithmeticTests/testAdds()', 'passed')
 const subtractsFails = attempt('ArithmeticTests/testSubtracts()', 'failed')
 const subtractsPasses = attempt('ArithmeticTests/testSubtracts()', 'passed')
@@ -88,6 +97,16 @@ const stopped = RunnerStopped.make({
   testDuration: Duration.seconds(3),
   tests: results,
   errors: [],
+  log: '/caches/unit-mac/test.log',
+})
+const unitReport = RunReport.make({
+  name: 'unit · mac',
+  scheme: 'Sample',
+  destination: 'macOS',
+  slowTestThreshold: Duration.millis(300),
+  passesWithNoTests: false,
+  iteration: null,
+  ...stopped,
 })
 
 const runTests = (
@@ -96,9 +115,20 @@ const runTests = (
     config = ONE_RUN,
     request = choice(),
     schemes = [],
-  }: { config?: object; request?: RunTestsRequest; schemes?: ReadonlyArray<string> } = {},
+    inUse = [],
+    runner = () => Stream.fromIterable(outputs),
+  }: {
+    config?: object
+    request?: RunTestsRequest
+    schemes?: ReadonlyArray<string>
+    inUse?: ReadonlyArray<string>
+    runner?: (
+      request: RunnerRequest,
+    ) => Stream.Stream<TestAttempt | LiveProgressLost | RunnerStopped>
+  } = {},
 ) => {
   const published: Array<RunEvent> = []
+  const reserved: Array<{ device: string; taken: ReadonlyArray<string> }> = []
   const handed: Array<RunnerRequest> = []
   const listed: Array<{ directory: string; container: XcodeContainer | null }> = []
   const ran = Effect.gen(function* () {
@@ -127,8 +157,26 @@ const runTests = (
             Layer.mock(TestRunner, {
               run: runnerRequest => {
                 handed.push(runnerRequest)
-                return Stream.fromIterable(outputs)
+                return runner(runnerRequest)
               },
+            }),
+            Layer.mock(SimulatorPool, {
+              reserve: (device, taken) =>
+                Effect.sync(() => {
+                  reserved.push({ device: device.name, taken: [...taken] })
+                  const simulator = device.simulator ?? device.model
+                  const copy = inUse.filter(name => name === simulator).length + taken.length + 1
+                  const name = copy === 1 ? simulator : `${simulator} ${copy}`
+                  return {
+                    udid: `${device.name}-${copy}`,
+                    name,
+                    destination: Destination.make({
+                      argument: `id=${device.name}-${copy}`,
+                      label: `${name} · iOS 27.3`,
+                    }),
+                    copyOf: copy === 1 ? null : simulator,
+                  }
+                }),
             }),
             Layer.mock(RunEvents, {
               publishAll: events => Effect.sync(() => published.push(...events)),
@@ -140,7 +188,7 @@ const runTests = (
     ),
   )
 
-  return { ran, published, handed, listed }
+  return { ran, published, handed, listed, reserved }
 }
 
 describe(RunTestsUseCase, () => {
@@ -152,11 +200,11 @@ describe(RunTestsUseCase, () => {
 
         const [report] = yield* ran
 
-        expect(report).toStrictEqual(RunReport.make({ ...unitOnMac, ...stopped }))
+        expect(report).toStrictEqual(unitReport)
         expect(published).toStrictEqual([
-          TestAttempted.make({ attempt: subtractsFails }),
-          TestAttempted.make({ attempt: adds }),
-          TestAttempted.make({ attempt: subtractsPasses }),
+          TestAttempted.make({ run: 'unit · mac', attempt: subtractsFails }),
+          TestAttempted.make({ run: 'unit · mac', attempt: adds }),
+          TestAttempted.make({ run: 'unit · mac', attempt: subtractsPasses }),
           RunFinished.make({ report }),
         ])
       }),
@@ -171,9 +219,9 @@ describe(RunTestsUseCase, () => {
 
         const [report] = yield* ran
 
-        expect(report).toStrictEqual(RunReport.make({ ...unitOnMac, ...stopped }))
+        expect(report).toStrictEqual(unitReport)
         expect(published).toStrictEqual([
-          TestAttempted.make({ attempt: adds }),
+          TestAttempted.make({ run: 'unit · mac', attempt: adds }),
           lost,
           RunFinished.make({ report }),
         ])
@@ -198,7 +246,7 @@ describe(RunTestsUseCase, () => {
   )
 
   it.effect(
-    'hands the runner each chosen run on each of its devices, in order, where the configuration puts it',
+    'hands the runner each chosen run on each of its devices, where the configuration puts it',
     () =>
       Effect.gen(function* () {
         const { ran, handed } = runTests([stopped], {
@@ -229,111 +277,224 @@ describe(RunTestsUseCase, () => {
             devices: [],
             physical: false,
             passWithNoTests: true,
+            filters: [],
+            xcodebuildArgs: [],
           }),
         })
 
         expect(yield* ran).toHaveLength(4)
-        expect(handed).toStrictEqual([
-          RunnerRequest.make({
-            ...unitOnMac,
-            name: 'core · mac',
-            folder: 'core-mac',
-            directory: '/work/Packages/Core',
-            scheme: 'Core',
-            passesWithNoTests: true,
-            xcodebuildArgs: ['-skipMacroValidation'],
-            testEnvironment: { CORE_SEED: '1' },
-            rerun: { _tag: 'RetryOnFailure', retries: 2 },
-          }),
-          RunnerRequest.make({
-            ...unitOnMac,
-            name: 'core · studio',
-            folder: 'core-studio',
-            directory: '/work/Packages/Core',
-            scheme: 'Core',
-            passesWithNoTests: true,
-            xcodebuildArgs: ['-skipMacroValidation'],
-            testEnvironment: { CORE_SEED: '1' },
-            rerun: { _tag: 'RetryOnFailure', retries: 2 },
-          }),
-          RunnerRequest.make({
-            ...unitOnMac,
-            name: 'app · mac',
-            folder: 'app-mac',
-            container: { _tag: 'Project', path: '/work/App/App.xcodeproj' },
-            scheme: 'App',
-            passesWithNoTests: true,
-          }),
-          RunnerRequest.make({
-            ...unitOnMac,
-            name: 'all · studio',
-            folder: 'all-studio',
-            container: { _tag: 'Workspace', path: '/Shared/All.xcworkspace' },
-            scheme: 'All',
-            passesWithNoTests: true,
+        expect(handed.toSorted(byName)).toStrictEqual(
+          [
+            RunnerRequest.make({
+              ...unitOnMac,
+              name: 'core · mac',
+              folder: 'core-mac',
+              directory: '/work/Packages/Core',
+              scheme: 'Core',
+              passesWithNoTests: true,
+              xcodebuildArgs: ['-skipMacroValidation'],
+              testEnvironment: { CORE_SEED: '1' },
+              rerun: { _tag: 'RetryOnFailure', retries: 2 },
+            }),
+            RunnerRequest.make({
+              ...unitOnMac,
+              name: 'core · studio',
+              folder: 'core-studio',
+              directory: '/work/Packages/Core',
+              scheme: 'Core',
+              passesWithNoTests: true,
+              xcodebuildArgs: ['-skipMacroValidation'],
+              testEnvironment: { CORE_SEED: '1' },
+              rerun: { _tag: 'RetryOnFailure', retries: 2 },
+            }),
+            RunnerRequest.make({
+              ...unitOnMac,
+              name: 'app · mac',
+              folder: 'app-mac',
+              container: { _tag: 'Project', path: '/work/App/App.xcodeproj' },
+              scheme: 'App',
+              passesWithNoTests: true,
+            }),
+            RunnerRequest.make({
+              ...unitOnMac,
+              name: 'all · studio',
+              folder: 'all-studio',
+              container: { _tag: 'Workspace', path: '/Shared/All.xcworkspace' },
+              scheme: 'All',
+              passesWithNoTests: true,
+            }),
+          ].toSorted(byName),
+        )
+      }),
+  )
+
+  it.effect('refuses coverage, which it does not do yet, before anything runs', () =>
+    Effect.gen(function* () {
+      const { ran, handed } = runTests([stopped], {
+        config: {
+          ...ONE_RUN,
+          runs: [
+            ...ONE_RUN.runs,
+            { name: 'other', scheme: 'Sample', devices: ['mac'], coverage: { enabled: true } },
+          ],
+        },
+      })
+
+      expect([yield* Effect.flip(ran), handed]).toStrictEqual([
+        new NotPortedYet({ feature: 'coverage' }),
+        [],
+      ])
+    }),
+  )
+
+  it.effect('tests on a physical device by its UDID', () =>
+    Effect.gen(function* () {
+      const { ran, handed } = runTests([stopped], {
+        config: {
+          physicalDevices: { tv: { platform: 'tvOS', udid: '00008110-0001' } },
+          runs: [{ name: 'ui', scheme: 'App', devices: ['tv'] }],
+        },
+        request: RunTestsRequest.make({ ...choice(), physical: true }),
+      })
+
+      yield* ran
+
+      expect(handed.map(({ destinations }) => destinations)).toStrictEqual([
+        [Destination.make({ argument: 'id=00008110-0001', label: 'physical tvOS device' })],
+      ])
+    }),
+  )
+
+  it.effect(
+    'reserves a simulator once for its device, and copies of it for a run with workers, never one twice',
+    () =>
+      Effect.gen(function* () {
+        const { ran, handed, reserved } = runTests([stopped], {
+          config: {
+            simulators: { phone: { platform: 'iOS', model: 'iPhone 18 Pro' } },
+            runs: [
+              { name: 'unit', scheme: 'App', devices: ['phone'] },
+              { name: 'ui', scheme: 'App', devices: ['phone'], workers: 3 },
+              { name: 'smoke', scheme: 'App', devices: ['phone'] },
+            ],
+          },
+        })
+
+        yield* ran
+
+        expect([
+          reserved,
+          handed.map(({ destinations }) => destinations.map(({ argument }) => argument)),
+        ]).toStrictEqual([
+          [
+            { device: 'phone', taken: [] },
+            { device: 'phone', taken: ['phone-1'] },
+            { device: 'phone', taken: ['phone-1', 'phone-2'] },
+          ],
+          [['id=phone-1'], ['id=phone-1', 'id=phone-2', 'id=phone-3'], ['id=phone-1']],
+        ])
+      }),
+  )
+
+  it.effect(
+    'tells when a device tests on a copy of its simulator, which another xct or a person uses',
+    () =>
+      Effect.gen(function* () {
+        const { ran, published } = runTests([stopped], {
+          config: {
+            simulators: { phone: { platform: 'iOS', model: 'iPhone 18 Pro' } },
+            runs: [{ name: 'ui', scheme: 'App', devices: ['phone'], workers: 2 }],
+          },
+          inUse: ['iPhone 18 Pro'],
+        })
+
+        yield* ran
+
+        expect(published.filter(event => event._tag === 'SimulatorCopyTaken')).toStrictEqual([
+          SimulatorCopyTaken.make({
+            device: 'phone',
+            simulator: 'iPhone 18 Pro',
+            copy: 'iPhone 18 Pro 2',
           }),
         ])
       }),
   )
 
-  it.effect.each([
-    {
-      feature: 'testing on simulators',
-      config: {
-        simulators: { phone: { platform: 'iOS', model: 'iPhone 17' } },
-        runs: [{ name: 'ui', scheme: 'App', devices: ['phone'] }],
-      },
-    },
-    {
-      feature: 'workers',
-      config: {
-        macs: { mac: {} },
-        runs: [{ name: 'other', scheme: 'Sample', devices: ['mac'], workers: 2 }],
-      },
-    },
-    {
-      feature: 'coverage',
-      config: {
-        macs: { mac: {} },
-        runs: [{ name: 'other', scheme: 'Sample', devices: ['mac'], coverage: { enabled: true } }],
-      },
-    },
-  ])('refuses $feature, which it does not do yet, before anything runs', ({ feature, config }) =>
-    Effect.gen(function* () {
-      const { ran, handed } = runTests([stopped], {
-        config: {
-          ...config,
-          runs: [...ONE_RUN.runs, ...config.runs],
-          macs: { mac: {}, ...config.macs },
-        },
-      })
+  it.effect(
+    'tests the devices at once and the runs of a device one after another, and reports in the order of the configuration',
+    () =>
+      Effect.gen(function* () {
+        const steps: Array<string> = []
+        const { ran } = runTests([], {
+          config: {
+            macs: { mac: {}, studio: {} },
+            runs: [
+              { name: 'unit', scheme: 'App', devices: ['mac', 'studio'] },
+              { name: 'ui', scheme: 'App', devices: ['mac'] },
+            ],
+          },
+          runner: ({ name }) =>
+            Stream.fromEffect(
+              Effect.gen(function* () {
+                steps.push(`start ${name}`)
+                yield* Effect.yieldNow
+                steps.push(`end ${name}`)
+                return stopped
+              }),
+            ),
+        })
 
-      expect([yield* Effect.flip(ran), handed]).toStrictEqual([new NotPortedYet({ feature }), []])
-    }),
+        const reports = yield* ran
+
+        expect([
+          steps.slice(0, 2),
+          steps.filter(step => step.endsWith('· mac')),
+          reports.map(({ name }) => name),
+        ]).toStrictEqual([
+          ['start unit · mac', 'start unit · studio'],
+          ['start unit · mac', 'end unit · mac', 'start ui · mac', 'end ui · mac'],
+          ['unit · mac', 'unit · studio', 'ui · mac'],
+        ])
+      }),
   )
 
-  it.effect('refuses physical devices, which it does not test on yet, before anything runs', () =>
-    Effect.gen(function* () {
-      const { ran, handed } = runTests([stopped], {
-        config: {
-          ...ONE_RUN,
-          physicalDevices: { tv: { platform: 'tvOS', udid: '1' } },
-          runs: [...ONE_RUN.runs, { name: 'tv', scheme: 'App', devices: ['tv'] }],
-        },
-        request: RunTestsRequest.make({
-          start: '/work',
-          runs: [],
-          devices: [],
-          physical: true,
-          passWithNoTests: false,
-        }),
-      })
+  it.effect(
+    'hands the runner the filters, the arguments of the command line after those of the run, and the slow-test threshold',
+    () =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([stopped], {
+          config: {
+            macs: { mac: {} },
+            runs: [
+              {
+                name: 'unit',
+                scheme: 'Sample',
+                devices: ['mac'],
+                xcodebuildArgs: ['-skipMacroValidation'],
+                slowTestThreshold: 1000,
+              },
+            ],
+          },
+          request: RunTestsRequest.make({
+            ...choice(),
+            filters: ['ArithmeticTests/'],
+            xcodebuildArgs: ['-quiet'],
+          }),
+        })
 
-      expect([yield* Effect.flip(ran), handed]).toStrictEqual([
-        new NotPortedYet({ feature: 'testing on physical devices' }),
-        [],
-      ])
-    }),
+        const [report] = yield* ran
+
+        expect([handed, report?.slowTestThreshold]).toStrictEqual([
+          [
+            RunnerRequest.make({
+              ...unitOnMac,
+              filters: ['ArithmeticTests/'],
+              xcodebuildArgs: ['-skipMacroValidation', '-quiet'],
+            }),
+          ],
+          Duration.millis(1000),
+        ])
+      }),
   )
 
   it.effect('asks for the schemes only of a run that names none', () =>

@@ -13,6 +13,8 @@ const run = {
   name: 'unit · mac',
   scheme: 'Sample',
   destination: 'platform=macOS',
+  slowTestThreshold: Duration.millis(300),
+  log: '/Users/me/Library/Caches/xct/Sample-0a1b2c3d/unit-mac/test.log',
   ending: 'tested',
   buildDuration: Duration.millis(12_400),
   testDuration: Duration.millis(850),
@@ -95,6 +97,8 @@ describe(formatRunReport, () => {
         '',
         'ERROR The test runner crashed',
         '',
+        ' log: /Users/me/Library/Caches/xct/Sample-0a1b2c3d/unit-mac/test.log',
+        '',
         ' Tests     1 failed | 1 passed (2)',
         ' Duration  13.25s (build 12.40s, tests 850ms)',
       ].join('\n'),
@@ -150,6 +154,7 @@ describe(formatRunReport, () => {
         'BUILD FAILED unit · mac · Sample · platform=macOS',
         " × cannot find 'ad' in scope",
         '  ❯ /elsewhere/Sources/Sample.swift:3:12',
+        ' log: /Users/me/Library/Caches/xct/Sample-0a1b2c3d/unit-mac/test.log',
       ].join('\n'),
     )
   })

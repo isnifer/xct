@@ -3,6 +3,7 @@ import { expect, layer } from '@effect/vitest'
 import TestRunner from '@xct/application/ports/TestRunner'
 import RunnerRequest from '@xct/application/requests/RunnerRequest'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
+import Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
 import SourceLocation from '@xct/domain/value-objects/SourceLocation'
 import TestAttempt from '@xct/domain/value-objects/TestAttempt'
@@ -12,6 +13,7 @@ import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Stream from 'effect/Stream'
+import ProcessLocks from '#infrastructure/locks/ProcessLocks'
 import projectArtifactsFolder from './projectArtifactsFolder'
 import XcodebuildArtifacts from './XcodebuildArtifacts'
 import XcodebuildTestRunner from './XcodebuildTestRunner'
@@ -19,6 +21,7 @@ import XcodebuildTestRunner from './XcodebuildTestRunner'
 const FIXTURES = `${import.meta.dirname}/../../../../Fixtures`
 const BUILD_AND_TEST_TIMEOUT = 600_000
 const isOff = Bun.env.XCT_INTEGRATION === undefined
+const THIS_MAC = Destination.make({ argument: 'platform=macOS', label: 'macOS' })
 
 type Stop = 'never' | 'atOnce' | 'atFirstAttempt'
 
@@ -34,6 +37,8 @@ const runFixture = (
     blockAttachments = false,
     container = null,
     xcodebuildArgs = [],
+    filters = [],
+    workers = 1,
   }: {
     testEnvironment?: Record<string, string>
     rerun?: RunnerRequest['rerun']
@@ -43,6 +48,8 @@ const runFixture = (
     blockAttachments?: boolean
     container?: RunnerRequest['container']
     xcodebuildArgs?: ReadonlyArray<string>
+    filters?: ReadonlyArray<string>
+    workers?: number
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -63,7 +70,12 @@ const runFixture = (
     const runner = yield* TestRunner.pipe(
       Effect.provide(
         XcodebuildTestRunner.pipe(
-          Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: caches })),
+          Layer.provide(
+            Layer.merge(
+              Layer.succeed(XcodebuildArtifacts, { directory: caches }),
+              ProcessLocks.layer(caches),
+            ),
+          ),
         ),
       ),
     )
@@ -84,7 +96,16 @@ const runFixture = (
             container,
             xcodebuildArgs,
             scheme,
-            destination: 'platform=macOS',
+            destinations: [
+              THIS_MAC,
+              ...Array.from({ length: workers - 1 }, (_, index) =>
+                Destination.make({
+                  argument: 'platform=macOS',
+                  label: `macOS worker ${index + 2}`,
+                }),
+              ),
+            ],
+            filters,
             passesWithNoTests: false,
             iteration,
             testEnvironment,
@@ -422,6 +443,59 @@ layer(BunServices.layer, { excludeTestServices: true })(
           expect(stopped.tests.map(test => test.id.toString())).toStrictEqual([
             'SampleTests/ArithmeticTests/testAdds()',
           ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'tests only the tests whose identifier contains a filter',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', {
+            filters: ['Addition/Nested/', 'testSkips'],
+          })
+
+          expect(
+            stopped.tests.map(test => `${test.id.toString()} ${test.status}`).toSorted(),
+          ).toStrictEqual([
+            'SampleTests/Addition/Nested/addsNegative() passed',
+            'SampleTests/ArithmeticTests/testSkips() skipped',
+          ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'finds no tests when no identifier contains a filter, and runs none',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', { filters: ['NoSuchSuite/'] })
+
+          expect([stopped.ending, stopped.tests, stopped.errors]).toStrictEqual(['tested', [], []])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      "splits the suites between workers, then merges their results and logs into the run's, and keeps the durations",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem
+          const { stopped, artifacts } = yield* runFixture('Sample', 'Sample', { workers: 2 })
+          const log = yield* fileSystem.readFileString(stopped.log)
+          const timings = JSON.parse(
+            yield* fileSystem.readFileString(`${artifacts}/timings/Sample.json`),
+          )
+
+          expect([
+            stopped.ending,
+            stopped.errors,
+            stopped.tests.length,
+            stopped.log,
+            log.includes('==== worker 1: macOS'),
+            log.includes('==== worker 2: macOS worker 2'),
+            Object.keys(timings).length,
+          ]).toStrictEqual(['tested', [], 10, `${artifacts}/Sample/test.log`, true, true, 8])
         }),
       BUILD_AND_TEST_TIMEOUT,
     )

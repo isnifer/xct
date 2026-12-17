@@ -7,7 +7,7 @@ import * as Match from 'effect/Match'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
-import * as Stream from 'effect/Stream'
+import captureCommand from '#infrastructure/process/captureCommand'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 
 const Schemes = Schema.Struct({ schemes: Schema.Array(Schema.String) })
@@ -28,34 +28,22 @@ const XcodebuildSchemeCatalog = Layer.effect(
         directory: string,
         container: XcodeContainer | null,
       ) {
-        const [stdout, stderr, exitCode] = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const handle = yield* spawner.spawn(
-              ChildProcess.make(
-                'xcodebuild',
-                [
-                  '-list',
-                  '-json',
-                  ...(container === null
-                    ? []
-                    : Match.valueTags(container, {
-                        Project: ({ path }) => ['-project', path],
-                        Workspace: ({ path }) => ['-workspace', path],
-                      })),
-                ],
-                { cwd: directory },
-              ),
-            )
-            return yield* Effect.all(
-              [
-                Stream.mkString(Stream.decodeText(handle.stdout)),
-                Stream.mkString(Stream.decodeText(handle.stderr)),
-                handle.exitCode,
-              ],
-              { concurrency: 'unbounded' },
-            )
-          }),
-        ).pipe(Effect.orDie)
+        const { stdout, stderr, exitCode } = yield* captureCommand(
+          ChildProcess.make(
+            'xcodebuild',
+            [
+              '-list',
+              '-json',
+              ...(container === null
+                ? []
+                : Match.valueTags(container, {
+                    Project: ({ path }) => ['-project', path],
+                    Workspace: ({ path }) => ['-workspace', path],
+                  })),
+            ],
+            { cwd: directory },
+          ),
+        ).pipe(Effect.provideService(ChildProcessSpawner, spawner), Effect.orDie)
 
         if (exitCode !== 0) {
           return yield* new SchemesUnreadable({

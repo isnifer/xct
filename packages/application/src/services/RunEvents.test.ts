@@ -10,6 +10,7 @@ import RunEvents from './RunEvents'
 
 const finished = (identifier: string) =>
   TestAttempted.make({
+    run: 'unit · mac',
     attempt: TestAttempt.make({
       id: TestId.fromIdentifier('SampleTests', identifier),
       status: 'passed',

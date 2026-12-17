@@ -6,7 +6,7 @@ import UnknownDevice from '#application/errors/UnknownDevice'
 import UnknownRun from '#application/errors/UnknownRun'
 
 type Config = typeof XctConfig.Type
-type Device =
+export type Device =
   | { readonly kind: 'mac'; readonly name: string }
   | ({ readonly kind: 'simulator'; readonly name: string } & NonNullable<
       Config['simulators']

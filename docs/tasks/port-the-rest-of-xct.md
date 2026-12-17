@@ -9,19 +9,11 @@ area: packages/application, apps/cli
 
 ## Problem
 
-`RunTestsUseCase` refuses with `NotPortedYet`, before anything runs, a configuration that asks for:
+`RunTestsUseCase` refuses with `NotPortedYet`, before anything runs, a configuration that asks for coverage (`-enableCodeCoverage`, the line threshold, the targets).
 
-- testing on simulators (boot, settings, status bar, destination by UDID);
-- testing on physical devices;
-- workers (`Shards`: splitting the tests over clones of a simulator, or parallel testing on a Mac);
-- coverage (`-enableCodeCoverage`, the line threshold, the targets).
+The command line, `apps/cli/src/xct.ts`, has the filters, the arguments after `--` for xcodebuild, `--run`, `--device`, `--physical` and `--pass-with-no-tests`, `--reporter default|verbose`, a line per suite with its failed and slow tests, and the counts so far on a long run. It does not yet have:
 
-The command line, `apps/cli/src/xct.ts`, has `--run`, `--device`, `--physical` and `--pass-with-no-tests`, and writes a line per test as it finishes. It does not yet have:
-
-- the filters and the arguments after `--` for xcodebuild;
 - `--bail`, `--retry`, `--repeat`, `--iterations`, `--last-failed`, `--update`, `--coverage`;
-- a line per suite as vitest writes it, with the failed and slow tests under it, and the counts so far on a long run;
-- the run's log path under its failures;
 - the subcommands `watch`, `list`, `sim`, `doctor` and `init`.
 
 ## Acceptance criteria

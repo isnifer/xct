@@ -1,4 +1,5 @@
 import type * as Brand from 'effect/Brand'
+import * as Duration from 'effect/Duration'
 import * as Schema from 'effect/Schema'
 import Issue from '#domain/value-objects/Issue'
 import RunEnding from '#domain/value-objects/RunEnding'
@@ -14,12 +15,16 @@ export default class RunReport extends Schema.Class<RunReport, Brand.Brand<'RunR
     name: Schema.NonEmptyString,
     scheme: Schema.NonEmptyString,
     destination: Schema.NonEmptyString,
+    /** A passing test that took longer is slow. */
+    slowTestThreshold: Schema.Duration,
     ending: RunEnding,
     buildDuration: Schema.Duration,
     testDuration: Schema.Duration,
     tests: Schema.Array(TestResult),
     errors: Schema.Array(Issue),
     passesWithNoTests: Schema.Boolean,
+    /** The log of xcodebuild, which says what the results do not. */
+    log: Schema.NonEmptyString,
     iteration: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   }).check(
     Schema.makeFilter(report => {
@@ -44,6 +49,10 @@ export default class RunReport extends Schema.Class<RunReport, Brand.Brand<'RunR
       return 'noTests'
     }
     return 'passed'
+  }
+
+  isSlow(test: TestResult): boolean {
+    return test.status === 'passed' && Duration.isGreaterThan(test.duration, this.slowTestThreshold)
   }
 
   count(status: TestStatus): number {

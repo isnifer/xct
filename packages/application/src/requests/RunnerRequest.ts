@@ -1,10 +1,14 @@
+import Destination from '@xct/domain/value-objects/Destination'
 import XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import type * as Brand from 'effect/Brand'
 import * as Schema from 'effect/Schema'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
-/** What the test runner builds and tests: a scheme of a project, workspace or package, on one device. */
+/**
+ * What the test runner builds and tests: a scheme of a project, workspace or package, on one device. The first of the
+ * destinations is the device's own; with more, each tests its share of the suites, as workers.
+ */
 export default class RunnerRequest extends Schema.Class<
   RunnerRequest,
   Brand.Brand<'RunnerRequest'>
@@ -18,7 +22,9 @@ export default class RunnerRequest extends Schema.Class<
   directory: Schema.NonEmptyString,
   container: Schema.NullOr(XcodeContainer),
   scheme: Schema.NonEmptyString,
-  destination: Schema.NonEmptyString,
+  destinations: Schema.NonEmptyArray(Destination),
+  /** Only the tests whose `Target/Suite/test()` contains one of these; none means every test. */
+  filters: Schema.Array(Schema.String),
   passesWithNoTests: Schema.Boolean,
   iteration: Schema.NullOr(Count),
   /** Arguments xcodebuild takes as they are, when it builds and when it tests. */

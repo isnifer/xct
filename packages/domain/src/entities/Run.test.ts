@@ -19,6 +19,7 @@ const started = Run.make({
   name: 'unit · iphone',
   scheme: 'Sample',
   destination: 'iPhone 18 Pro, iOS 27.3',
+  slowTestThreshold: Duration.millis(300),
   passesWithNoTests: false,
   iteration: null,
   attempts: [],
@@ -32,7 +33,7 @@ describe(Run, () => {
     const { run, events } = started.recordAttempt(adds)
 
     expect(run.attempts).toStrictEqual([adds])
-    expect(events).toStrictEqual([TestAttempted.make({ attempt: adds })])
+    expect(events).toStrictEqual([TestAttempted.make({ run: 'unit · iphone', attempt: adds })])
   })
 
   it('keeps the last attempt of a test attempted again in its place, so it counts once', () => {
@@ -42,7 +43,9 @@ describe(Run, () => {
       .run.recordAttempt(subtractsPasses)
 
     expect(run.attempts).toStrictEqual([subtractsPasses, adds])
-    expect(events).toStrictEqual([TestAttempted.make({ attempt: subtractsPasses })])
+    expect(events).toStrictEqual([
+      TestAttempted.make({ run: 'unit · iphone', attempt: subtractsPasses }),
+    ])
   })
 
   it('leaves the run it was called on as it was', () => {
@@ -71,6 +74,7 @@ describe(Run, () => {
       testDuration: Duration.seconds(3),
       tests: [failed],
       errors: [],
+      log: '/work/test.log',
     } as const
 
     const { report, events } = started.recordAttempt(subtractsPasses).run.finish(end)
@@ -80,6 +84,7 @@ describe(Run, () => {
         name: 'unit · iphone',
         scheme: 'Sample',
         destination: 'iPhone 18 Pro, iOS 27.3',
+        slowTestThreshold: Duration.millis(300),
         passesWithNoTests: false,
         iteration: null,
         ...end,

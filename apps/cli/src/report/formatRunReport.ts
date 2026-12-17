@@ -2,6 +2,7 @@ import { styleText } from 'node:util'
 import type RunReport from '@xct/domain/entities/RunReport'
 import type Issue from '@xct/domain/value-objects/Issue'
 import * as Duration from 'effect/Duration'
+import formatCounts from './formatCounts'
 import formatDuration from './formatDuration'
 import markOf from './markOf'
 
@@ -28,22 +29,12 @@ export default function formatRunReport(report: RunReport, directory: string): s
     return [
       `\n${styleText(['red', 'bold'], 'BUILD FAILED')} ${title}`,
       ...report.errors.map(error => ` ${styleText('red', '×')} ${describe(error)}`),
+      styleText('dim', ` log: ${report.log}`),
     ].join('\n')
   }
 
   const failed = report.tests.filter(test => test.status === 'failed')
   const flaky = report.tests.filter(test => test.isFlaky)
-  const counts = [
-    ...(failed.length > 0 ? [styleText('red', `${failed.length} failed`)] : []),
-    styleText('green', `${report.count('passed')} passed`),
-    ...(flaky.length > 0 ? [styleText('yellow', `${flaky.length} flaky`)] : []),
-    ...(report.count('expectedFailure') > 0
-      ? [styleText('yellow', `${report.count('expectedFailure')} expected fail`)]
-      : []),
-    ...(report.count('skipped') > 0
-      ? [styleText('yellow', `${report.count('skipped')} skipped`)]
-      : []),
-  ]
 
   return [
     `\n${markOf(report.outcome)} ${title}`,
@@ -58,6 +49,7 @@ export default function formatRunReport(report: RunReport, directory: string): s
           ...report.errors.map(
             error => `\n${styleText(['red', 'bold'], 'ERROR')} ${describe(error)}`,
           ),
+          styleText('dim', `\n log: ${report.log}`),
         ]
       : []),
     ...(flaky.length > 0
@@ -77,7 +69,7 @@ export default function formatRunReport(report: RunReport, directory: string): s
     '',
     ...(report.outcome === 'noTests' ? [styleText('yellow', ' No test found')] : []),
     ...(report.outcome === 'interrupted' ? [styleText('yellow', ' Interrupted')] : []),
-    ` ${styleText('dim', 'Tests')}     ${counts.join(styleText('dim', ' | '))} ${styleText('dim', `(${report.tests.length})`)}`,
+    ` ${styleText('dim', 'Tests')}     ${formatCounts(report.tests)}`,
     ` ${styleText('dim', 'Duration')}  ${formatDuration(Duration.sum(report.buildDuration, report.testDuration))} ${styleText(
       'dim',
       `(build ${formatDuration(report.buildDuration)}, tests ${formatDuration(report.testDuration)})`,

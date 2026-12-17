@@ -1,0 +1,216 @@
+import type Simulator from '@xct/application/config/Simulator'
+import SimulatorPool from '@xct/application/ports/SimulatorPool'
+import Destination from '@xct/domain/value-objects/Destination'
+import * as Effect from 'effect/Effect'
+import * as Layer from 'effect/Layer'
+import * as ChildProcess from 'effect/process/ChildProcess'
+import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
+import * as Schema from 'effect/Schema'
+import ProcessLocks from '#infrastructure/locks/ProcessLocks'
+import captureCommand from '#infrastructure/process/captureCommand'
+import chooseSimulator from '#infrastructure/simulators/chooseSimulator'
+import SimulatorCatalog from '#infrastructure/simulators/SimulatorCatalog'
+
+/** The files iOS keeps its effective restrictions in, inside a simulator's data; they exist after its first boot. */
+const RESTRICTION_FILES = [
+  'Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist',
+  'Library/UserConfigurationProfiles/EffectiveUserSettings.plist',
+  'Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist',
+]
+const STATUS_BAR_FLAGS = [
+  'time',
+  'dataNetwork',
+  'wifiMode',
+  'wifiBars',
+  'cellularMode',
+  'cellularBars',
+  'operatorName',
+  'batteryState',
+  'batteryLevel',
+] as const
+const decodeCatalog = Schema.decodeUnknownEffect(Schema.fromJsonString(SimulatorCatalog))
+
+/** Simulators found or created with `simctl`, locked against other xct processes, set up as their device says. */
+const SimctlSimulatorPool = Layer.effect(
+  SimulatorPool,
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner
+    const locks = yield* ProcessLocks
+    const run = (command: string, args: ReadonlyArray<string>) =>
+      captureCommand(ChildProcess.make(command, args)).pipe(
+        Effect.provideService(ChildProcessSpawner, spawner),
+        Effect.orDie,
+        Effect.flatMap(({ stdout, stderr, exitCode }) =>
+          exitCode === 0
+            ? Effect.succeed(stdout)
+            : Effect.die(`${command} ${args.join(' ')} exited with ${exitCode}: ${stderr.trim()}`),
+        ),
+      )
+    const simctl = (...args: ReadonlyArray<string>) => run('xcrun', ['simctl', ...args])
+    const loadCatalog = simctl('list', '-j', 'devices', 'runtimes').pipe(
+      Effect.flatMap(decodeCatalog),
+      Effect.orDie,
+    )
+
+    const applySettings = Effect.fn('SimctlSimulatorPool.applySettings')(function* (
+      udid: string,
+      booted: boolean,
+      settings: NonNullable<(typeof Simulator.Type)['settings']>,
+    ) {
+      const {
+        hardwareKeyboard,
+        passwordAutoFill,
+        statusBar,
+        appearance,
+        increaseContrast,
+        contentSize,
+        reduceMotion,
+      } = settings
+      if (hardwareKeyboard !== undefined) {
+        yield* run('/usr/bin/defaults', [
+          'write',
+          'com.apple.iphonesimulator',
+          'DevicePreferences',
+          '-dict-add',
+          udid,
+          `{ ConnectHardwareKeyboard = ${hardwareKeyboard ? 1 : 0}; }`,
+        ])
+      }
+      if (passwordAutoFill !== undefined) {
+        const catalog = yield* loadCatalog
+        const dataPath = Object.values(catalog.devices)
+          .flat()
+          .find(device => device.udid === udid)?.dataPath
+        const files = RESTRICTION_FILES.map(file => `${dataPath}/${file}`)
+        const existing = yield* Effect.forEach(
+          files,
+          file => run('/bin/test', ['-e', file]).pipe(Effect.exit),
+          {
+            concurrency: 'unbounded',
+          },
+        )
+        if (!booted && existing.some(exit => exit._tag === 'Failure')) {
+          yield* simctl('bootstatus', udid, '-b')
+          yield* simctl('shutdown', udid)
+        }
+        yield* Effect.forEach(
+          files,
+          file =>
+            run('/usr/bin/plutil', [
+              '-replace',
+              'restrictedBool.allowPasswordAutoFill.value',
+              '-bool',
+              passwordAutoFill ? 'YES' : 'NO',
+              file,
+            ]),
+          { concurrency: 1 },
+        )
+      }
+      const ui = [
+        ...(appearance === undefined ? [] : [['appearance', appearance]]),
+        ...(increaseContrast === undefined
+          ? []
+          : [['increase_contrast', increaseContrast ? 'enabled' : 'disabled']]),
+        ...(contentSize === undefined ? [] : [['content_size', contentSize]]),
+      ]
+      if (statusBar !== undefined || ui.length > 0 || reduceMotion !== undefined) {
+        yield* simctl('bootstatus', udid, '-b')
+      }
+      if (reduceMotion !== undefined) {
+        yield* simctl(
+          'spawn',
+          udid,
+          'defaults',
+          'write',
+          'com.apple.Accessibility',
+          'ReduceMotionEnabled',
+          '-bool',
+          reduceMotion ? 'YES' : 'NO',
+        )
+      }
+      if (statusBar !== undefined) {
+        yield* simctl(
+          'status_bar',
+          udid,
+          'override',
+          ...STATUS_BAR_FLAGS.flatMap(flag =>
+            statusBar[flag] === undefined ? [] : [`--${flag}`, String(statusBar[flag])],
+          ),
+        )
+      }
+      yield* Effect.forEach(ui, option => simctl('ui', udid, ...option), { concurrency: 1 })
+    })
+
+    const take = Effect.fn('SimctlSimulatorPool.take')(function* (
+      device: { readonly name: string } & typeof Simulator.Type,
+      udid: string,
+      name: string,
+      runtimeName: string,
+      copy: number,
+      booted: boolean,
+    ) {
+      yield* locks.markTaken(udid)
+      yield* Effect.addFinalizer(() =>
+        simctl('shutdown', udid).pipe(Effect.ignore, Effect.andThen(locks.unmarkTaken(udid))),
+      )
+      yield* applySettings(udid, booted, device.settings ?? {})
+      return {
+        udid,
+        name,
+        destination: Destination.make({
+          argument: `id=${udid}`,
+          label: `${name} · ${runtimeName}`,
+        }),
+        copyOf: copy === 1 ? null : (device.simulator ?? device.model),
+      }
+    })
+
+    return SimulatorPool.of({
+      reserve: Effect.fn('SimctlSimulatorPool.reserve')(function* (
+        device: { readonly name: string } & typeof Simulator.Type,
+        taken: ReadonlyArray<string>,
+      ) {
+        for (let copy = 1; ; copy += 1) {
+          const choice = yield* chooseSimulator(yield* loadCatalog, device, copy)
+          if (choice._tag === 'Existing') {
+            const ours = yield* locks.holds(`simulator ${choice.udid}`)
+            const leftBehind = choice.booted && !ours && (yield* locks.isLeftBehind(choice.udid))
+            const free =
+              !taken.includes(choice.udid)
+              && (ours
+                || ((!choice.booted || leftBehind)
+                  && (yield* locks.acquire(`simulator ${choice.udid}`))))
+            if (free) {
+              if (leftBehind) {
+                yield* simctl('shutdown', choice.udid)
+              }
+              return yield* take(
+                device,
+                choice.udid,
+                choice.name,
+                choice.runtimeName,
+                copy,
+                choice.booted && !leftBehind,
+              )
+            }
+          }
+          if (
+            choice._tag === 'Create'
+            && (yield* locks.acquire(`new simulator ${choice.runtime} ${choice.name}`))
+          ) {
+            const udid = (yield* simctl(
+              'create',
+              choice.name,
+              choice.deviceType,
+              choice.runtime,
+            )).trim()
+            yield* locks.acquire(`simulator ${udid}`)
+            return yield* take(device, udid, choice.name, choice.runtimeName, copy, false)
+          }
+        }
+      }),
+    })
+  }),
+)
+
+export default SimctlSimulatorPool

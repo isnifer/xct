@@ -1,24 +1,31 @@
 import Run from '@xct/domain/entities/Run'
 import RunReport from '@xct/domain/entities/RunReport'
+import SimulatorCopyTaken from '@xct/domain/events/SimulatorCopyTaken'
+import Destination from '@xct/domain/value-objects/Destination'
 import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import * as Context from 'effect/Context'
+import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
 import * as Path from 'effect/Path'
 import * as Stream from 'effect/Stream'
 import chooseSteps from '#application/config/chooseSteps'
+import type { Device } from '#application/config/chooseSteps'
 import NoScheme from '#application/errors/NoScheme'
 import type NothingToTest from '#application/errors/NothingToTest'
 import NotPortedYet from '#application/errors/NotPortedYet'
 import type SchemesUnreadable from '#application/errors/SchemesUnreadable'
 import SeveralSchemes from '#application/errors/SeveralSchemes'
+import type SimulatorModelMissing from '#application/errors/SimulatorModelMissing'
+import type SimulatorRuntimeMissing from '#application/errors/SimulatorRuntimeMissing'
 import type UnknownDevice from '#application/errors/UnknownDevice'
 import type UnknownRun from '#application/errors/UnknownRun'
 import type XctConfigInvalid from '#application/errors/XctConfigInvalid'
 import type XctConfigNotFound from '#application/errors/XctConfigNotFound'
 import type XctConfigUnreadable from '#application/errors/XctConfigUnreadable'
 import SchemeCatalog from '#application/ports/SchemeCatalog'
+import SimulatorPool from '#application/ports/SimulatorPool'
 import TestRunner from '#application/ports/TestRunner'
 import XctConfigSource from '#application/ports/XctConfigSource'
 import RunnerRequest from '#application/requests/RunnerRequest'
@@ -26,9 +33,11 @@ import type RunTestsRequest from '#application/requests/RunTestsRequest'
 import RunEvents from '#application/services/RunEvents'
 
 /**
- * Tests what the configuration names, as the request chooses it: each run on each of its devices, one after another,
- * each telling its attempts as they finish and ending in its report. What the configuration asks for and xct does not
- * do yet is refused before anything runs.
+ * Tests what the configuration names, as the request chooses it. Each device is a lane: the devices test at once, the
+ * runs of a device one after another, each telling its attempts as they finish and ending in its report; the reports
+ * come in the order of the configuration. A simulator is reserved once for its lane, and a run with workers takes
+ * copies of it. What cannot run is refused before anything runs: a missing scheme, a missing simulator runtime or
+ * model, and what xct does not do yet.
  */
 export default class RunTestsUseCase extends Context.Service<
   RunTestsUseCase,
@@ -48,6 +57,8 @@ export default class RunTestsUseCase extends Context.Service<
       | SchemesUnreadable
       | NoScheme
       | SeveralSchemes
+      | SimulatorRuntimeMissing
+      | SimulatorModelMissing
     >
   }
 >()('@xct/application/usecases/RunTestsUseCase') {
@@ -59,14 +70,25 @@ export default class RunTestsUseCase extends Context.Service<
       const events = yield* RunEvents
       const path = yield* Path.Path
       const schemeCatalog = yield* SchemeCatalog
+      const simulators = yield* SimulatorPool
 
       const runOne = Effect.fn('RunTestsUseCase.runOne')(function* (
         request: RunnerRequest,
+        slowTestThreshold: Duration.Duration,
         stop: Effect.Effect<void>,
       ) {
         const ended = yield* Stream.runFoldEffect(
           runner.run(request, stop),
-          (): Run | RunReport => Run.make({ ...request, attempts: [] }),
+          (): Run | RunReport =>
+            Run.make({
+              name: request.name,
+              scheme: request.scheme,
+              destination: request.destinations[0].label,
+              slowTestThreshold,
+              passesWithNoTests: request.passesWithNoTests,
+              iteration: request.iteration,
+              attempts: [],
+            }),
           (state, output) =>
             state instanceof RunReport
               ? Effect.die(`the test runner went on after it stopped: ${output._tag}`)
@@ -76,13 +98,14 @@ export default class RunTestsUseCase extends Context.Service<
                     return Effect.as(events.publishAll(recorded), run)
                   },
                   LiveProgressLost: lost => Effect.as(events.publishAll([lost]), state),
-                  RunnerStopped: ({ ending, buildDuration, testDuration, tests, errors }) => {
+                  RunnerStopped: ({ ending, buildDuration, testDuration, tests, errors, log }) => {
                     const { report, events: recorded } = state.finish({
                       ending,
                       buildDuration,
                       testDuration,
                       tests,
                       errors,
+                      log,
                     })
                     return Effect.as(events.publishAll(recorded), report)
                   },
@@ -94,6 +117,34 @@ export default class RunTestsUseCase extends Context.Service<
           : yield* Effect.die('the test runner ended without saying how it stopped')
       })
 
+      /** The next destination of a device: a Mac and a physical device have one, a simulator gives a copy each time. */
+      const reserveDestination = Effect.fn('RunTestsUseCase.reserveDestination')(function* (
+        device: Device,
+        taken: Array<string>,
+      ) {
+        if (device.kind === 'mac') {
+          return Destination.make({ argument: 'platform=macOS', label: 'macOS' })
+        }
+        if (device.kind === 'physical') {
+          return Destination.make({
+            argument: `id=${device.udid}`,
+            label: `physical ${device.platform} device`,
+          })
+        }
+        const reserved = yield* simulators.reserve(device, taken)
+        if (reserved.copyOf !== null && taken.length === 0) {
+          yield* events.publishAll([
+            SimulatorCopyTaken.make({
+              device: device.name,
+              simulator: reserved.copyOf,
+              copy: reserved.name,
+            }),
+          ])
+        }
+        taken.push(reserved.udid)
+        return reserved.destination
+      })
+
       return RunTestsUseCase.of({
         execute: Effect.fn('RunTestsUseCase.execute')(function* (
           request: RunTestsRequest,
@@ -101,21 +152,10 @@ export default class RunTestsUseCase extends Context.Service<
         ) {
           const { directory, config } = yield* configSource.find(request.start)
           const steps = yield* chooseSteps(config, request)
-          const runnerRequests = yield* Effect.forEach(
+          const planned = yield* Effect.forEach(
             steps,
-            ({ run, device }) =>
+            ({ run, device }, index) =>
               Effect.gen(function* () {
-                if (device.kind !== 'mac') {
-                  return yield* new NotPortedYet({
-                    feature:
-                      device.kind === 'simulator'
-                        ? 'testing on simulators'
-                        : 'testing on physical devices',
-                  })
-                }
-                if (run.workers > 1) {
-                  return yield* new NotPortedYet({ feature: 'workers' })
-                }
                 if (run.coverage.enabled) {
                   return yield* new NotPortedYet({ feature: 'coverage' })
                 }
@@ -142,31 +182,71 @@ export default class RunTestsUseCase extends Context.Service<
                   ? yield* schemes.length === 0
                       ? new NoScheme({ run: run.name, directory: runDirectory })
                       : new SeveralSchemes({ run: run.name, schemes })
-                  : RunnerRequest.make({
-                      name: `${run.name} · ${device.name}`,
-                      root: directory,
-                      folder: `${run.name}-${device.name}`,
-                      directory: runDirectory,
-                      container,
-                      scheme,
-                      destination: 'platform=macOS',
-                      passesWithNoTests: request.passWithNoTests,
-                      iteration: null,
-                      xcodebuildArgs: run.xcodebuildArgs,
-                      testEnvironment: run.testEnvironment,
-                      rerun: run.retry > 0 ? { _tag: 'RetryOnFailure', retries: run.retry } : null,
-                    })
+                  : { index, run, device, scheme, runDirectory, container }
               }),
             { concurrency: 1 },
           )
+          const lanes = [...Map.groupBy(planned, step => step.device.name).values()]
 
-          return yield* Effect.forEach(
-            runnerRequests,
-            runnerRequest => runOne(runnerRequest, stop),
-            {
-              concurrency: 1,
-            },
+          const reports = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const reserved = yield* Effect.forEach(
+                lanes,
+                lane =>
+                  Effect.gen(function* () {
+                    const taken: Array<string> = []
+                    const [first] = lane
+                    const own = yield* reserveDestination(first.device, taken)
+                    return { lane, taken, destinations: [own] }
+                  }),
+                { concurrency: 1 },
+              )
+
+              return yield* Effect.forEach(
+                reserved,
+                ({ lane, taken, destinations }) =>
+                  Effect.forEach(
+                    lane,
+                    ({ index, run, device, scheme, runDirectory, container }) =>
+                      Effect.gen(function* () {
+                        const needed = device.kind === 'simulator' ? run.workers : 1
+                        while (destinations.length < needed) {
+                          destinations.push(yield* reserveDestination(device, taken))
+                        }
+                        const [own, ...workers] = destinations
+                        const report = yield* runOne(
+                          RunnerRequest.make({
+                            name: `${run.name} · ${device.name}`,
+                            root: directory,
+                            folder: `${run.name}-${device.name}`,
+                            directory: runDirectory,
+                            container,
+                            scheme,
+                            destinations: [own, ...workers.slice(0, needed - 1)],
+                            filters: request.filters,
+                            passesWithNoTests: request.passWithNoTests,
+                            iteration: null,
+                            xcodebuildArgs: [...run.xcodebuildArgs, ...request.xcodebuildArgs],
+                            testEnvironment: run.testEnvironment,
+                            rerun:
+                              run.retry > 0 ? { _tag: 'RetryOnFailure', retries: run.retry } : null,
+                          }),
+                          Duration.millis(run.slowTestThreshold),
+                          stop,
+                        )
+                        return { index, report }
+                      }),
+                    { concurrency: 1 },
+                  ),
+                { concurrency: 'unbounded' },
+              )
+            }),
           )
+
+          return reports
+            .flat()
+            .toSorted((a, b) => a.index - b.index)
+            .map(({ report }) => report)
         }),
       })
     }),

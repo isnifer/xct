@@ -1,0 +1,81 @@
+{
+  "errors": [],
+  "values": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "kind": "test",
+                      "name": "addsNegative()"
+                    }
+                  ],
+                  "kind": "suite",
+                  "name": "Nested"
+                },
+                {
+                  "kind": "test",
+                  "name": "addsArguments(value:)"
+                },
+                {
+                  "kind": "test",
+                  "name": "addsZero()"
+                },
+                {
+                  "kind": "test",
+                  "name": "disabled()"
+                },
+                {
+                  "kind": "test",
+                  "name": "failsOnPurpose()"
+                }
+              ],
+              "kind": "class",
+              "name": "Addition"
+            },
+            {
+              "children": [
+                {
+                  "kind": "test",
+                  "name": "testAdds()"
+                },
+                {
+                  "kind": "test",
+                  "name": "testFailsOnPurpose()"
+                },
+                {
+                  "kind": "test",
+                  "name": "testSkips()"
+                },
+                {
+                  "kind": "test",
+                  "name": "testTakesTime()"
+                }
+              ],
+              "kind": "class",
+              "name": "ArithmeticTests"
+            },
+            {
+              "children": [
+                {
+                  "kind": "test",
+                  "name": "testPassesOnRetry()"
+                }
+              ],
+              "kind": "class",
+              "name": "FlakyTests"
+            }
+          ],
+          "kind": "target",
+          "name": "SampleTests"
+        }
+      ],
+      "kind": "plan",
+      "name": "Sample"
+    }
+  ]
+}

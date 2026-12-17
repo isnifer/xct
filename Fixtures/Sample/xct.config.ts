@@ -10,7 +10,6 @@ export default defineConfig({
     { name: 'covered', devices: ['mac'], coverage: { enabled: true, lines: 100 } },
     {
       name: 'undercovered',
-     
       devices: ['mac'],
       coverage: { enabled: true, lines: 90, targets: ['SampleTests'] },
     },

@@ -1,5 +1,6 @@
 import TestRunner from '@xct/application/ports/TestRunner'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
+import type Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
@@ -11,13 +12,18 @@ import * as Match from 'effect/Match'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
+import * as Semaphore from 'effect/Semaphore'
 import * as SemVer from 'effect/SemVer'
 import * as Stream from 'effect/Stream'
+import ProcessLocks from '#infrastructure/locks/ProcessLocks'
 import explainTestRunExit from '#infrastructure/xcodebuild/explainTestRunExit'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
+import listTestIdentifiers from '#infrastructure/xcodebuild/listTestIdentifiers'
 import projectArtifactsFolder from '#infrastructure/xcodebuild/projectArtifactsFolder'
+import splitIntoShards from '#infrastructure/xcodebuild/splitIntoShards'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
+import TestEnumeration from '#infrastructure/xcodebuild/TestEnumeration'
 import XcodebuildArtifacts from '#infrastructure/xcodebuild/XcodebuildArtifacts'
 import attachExportedFiles from '#infrastructure/xcresult/attachExportedFiles'
 import AttachmentsManifest from '#infrastructure/xcresult/AttachmentsManifest'
@@ -33,22 +39,48 @@ const decodeBuildErrors = Schema.decodeEffect(Schema.fromJsonString(BuildErrors)
 const decodeSchemaVersion = Schema.decodeEffect(XcresultSchemaVersion)
 const decodeAttachmentsManifest = Schema.decodeEffect(Schema.fromJsonString(AttachmentsManifest))
 const decodeTestResults = Schema.decodeEffect(Schema.fromJsonString(TestResults))
+const decodeEnumeration = Schema.decodeEffect(Schema.fromJsonString(TestEnumeration))
+const Timings = Schema.Record(Schema.String, Schema.Finite)
+const decodeTimings = Schema.decodeEffect(Schema.fromJsonString(Timings))
+const encodeTimings = Schema.encodeEffect(Schema.fromJsonString(Timings))
 
 /**
  * Builds a scheme for testing, then runs its tests without building: each attempt as the result stream reports it,
  * then the results the result bundle holds once xcodebuild exits. A failed build stops with the errors of its bundle; a
- * stop interrupts xcodebuild like Ctrl-C and still gives the results of the tests that ran.
+ * stop interrupts xcodebuild like Ctrl-C and still gives the results of the tests that ran. Builds take turns, each in
+ * a build folder no other run uses meanwhile. Filters and workers list the tests first: workers split them by the
+ * durations of earlier runs, and their result bundles and logs are merged into the run's.
  */
 const XcodebuildTestRunner = Layer.effect(
   TestRunner,
   Effect.gen(function* () {
     const artifactsRoot = yield* XcodebuildArtifacts
+    const locks = yield* ProcessLocks
     const fileSystem = yield* FileSystem.FileSystem
     const spawner = yield* ChildProcessSpawner
     const services = yield* Effect.context<FileSystem.FileSystem | ChildProcessSpawner>()
     const schemaVersion = yield* spawner
       .string(ChildProcess.make('xcrun', ['xcresulttool', 'help', 'get', 'test-results', 'tests']))
       .pipe(Effect.flatMap(decodeSchemaVersion), Effect.map(SemVer.format), Effect.orDie)
+    const buildTurn = yield* Semaphore.make(1)
+    const buildFoldersInUse = new Set<string>()
+
+    const takeBuildFolder = Effect.fn('XcodebuildTestRunner.takeBuildFolder')(function* (
+      project: string,
+    ) {
+      for (let copy = 1; ; copy += 1) {
+        const key = `build ${copy} ${project}`
+        const free = !buildFoldersInUse.has(key)
+        buildFoldersInUse.add(key)
+        if (free && (yield* locks.acquire(key))) {
+          yield* Effect.addFinalizer(() => Effect.sync(() => buildFoldersInUse.delete(key)))
+          return copy === 1 ? `${project}/DerivedData` : `${project}/DerivedData-${copy}`
+        }
+        if (free) {
+          buildFoldersInUse.delete(key)
+        }
+      }
+    })
 
     return TestRunner.of({
       run: (request, stop) =>
@@ -58,11 +90,13 @@ const XcodebuildTestRunner = Layer.effect(
             const artifacts = `${project}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
             const buildBundle = `${artifacts}/build.xcresult`
             const buildLog = `${artifacts}/build.log`
-            const stream = `${artifacts}/test-stream.json`
             const bundle = `${artifacts}/test.xcresult`
             const testLog = `${artifacts}/test.log`
             const attachments = `${artifacts}/attachments`
-            const target = [
+            const timingsFile = `${project}/timings/${request.folder}.json`
+            const derivedData = yield* takeBuildFolder(project)
+            const [own] = request.destinations
+            const target = (destination: Destination) => [
               ...(request.container === null
                 ? []
                 : Match.valueTags(request.container, {
@@ -72,32 +106,41 @@ const XcodebuildTestRunner = Layer.effect(
               '-scheme',
               request.scheme,
               '-destination',
-              request.destination,
+              destination.argument,
               '-derivedDataPath',
-              `${project}/DerivedData`,
+              derivedData,
               ...request.xcodebuildArgs,
             ]
             yield* fileSystem.remove(artifacts, { recursive: true, force: true })
             yield* fileSystem.makeDirectory(artifacts, { recursive: true })
-            yield* fileSystem.writeFileString(stream, '')
             const stopRequested = yield* Deferred.make<void>()
             yield* stop.pipe(
               Effect.andThen(Deferred.succeed(stopRequested, undefined)),
               Effect.forkScoped,
             )
 
-            const build = yield* startXcodebuild({
-              arguments: ['build-for-testing', ...target, '-resultBundlePath', buildBundle],
-              directory: request.directory,
-              log: buildLog,
-              testEnvironment: {},
-            })
-            const interruptingBuild = yield* Deferred.await(stopRequested).pipe(
-              Effect.andThen(build.interrupt),
-              Effect.forkScoped,
+            const [buildDuration, buildStatus] = yield* buildTurn.withPermit(
+              Effect.gen(function* () {
+                const build = yield* startXcodebuild({
+                  arguments: [
+                    'build-for-testing',
+                    ...target(own),
+                    '-resultBundlePath',
+                    buildBundle,
+                  ],
+                  directory: request.directory,
+                  log: buildLog,
+                  testEnvironment: {},
+                })
+                const interruptingBuild = yield* Deferred.await(stopRequested).pipe(
+                  Effect.andThen(build.interrupt),
+                  Effect.forkScoped,
+                )
+                const built = yield* Effect.timed(build.exitStatus)
+                yield* Fiber.interrupt(interruptingBuild)
+                return built
+              }),
             )
-            const [buildDuration, buildStatus] = yield* Effect.timed(build.exitStatus)
-            yield* Fiber.interrupt(interruptingBuild)
             if (yield* Deferred.isDone(stopRequested)) {
               return Stream.make(
                 RunnerStopped.make({
@@ -106,6 +149,7 @@ const XcodebuildTestRunner = Layer.effect(
                   testDuration: Duration.zero,
                   tests: [],
                   errors: [],
+                  log: buildLog,
                 }),
               )
             }
@@ -137,52 +181,164 @@ const XcodebuildTestRunner = Layer.effect(
                     logErrors.length > 0
                       ? [...bundleErrors.filter(issue => !isExitCodeOnly(issue)), ...logErrors]
                       : bundleErrors,
+                  log: buildLog,
                 }),
               )
             }
 
-            const xcodebuild = yield* startXcodebuild({
-              arguments: [
-                'test-without-building',
-                ...target,
-                ...(request.rerun === null
-                  ? []
-                  : Match.valueTags(request.rerun, {
-                      RetryOnFailure: ({ retries }) => [
-                        '-retry-tests-on-failure',
-                        '-test-iterations',
-                        `${retries + 1}`,
-                      ],
-                      RepeatUntilFailure: ({ runs }) => [
-                        '-run-tests-until-failure',
-                        '-test-iterations',
-                        `${runs}`,
-                      ],
-                    })),
-                '-collect-test-diagnostics',
-                'never',
-                '-resultStreamPath',
-                stream,
-                '-resultBundlePath',
-                bundle,
-              ],
-              directory: request.directory,
-              log: testLog,
-              testEnvironment: request.testEnvironment,
-            })
-            const interruptingTests = yield* Deferred.await(stopRequested).pipe(
-              Effect.andThen(xcodebuild.interrupt),
-              Effect.forkScoped,
-            )
-            const exited = yield* Deferred.make<void>()
-            const exit = yield* Effect.timed(xcodebuild.exitStatus).pipe(
-              Effect.ensuring(Deferred.succeed(exited, undefined)),
-              Effect.forkScoped,
+            const timings = (yield* fileSystem.exists(timingsFile))
+              ? yield* decodeTimings(yield* fileSystem.readFileString(timingsFile))
+              : {}
+            const listsTests = request.filters.length > 0 || request.destinations.length > 1
+            const listing = listsTests
+              ? yield* Effect.gen(function* () {
+                  const output = `${artifacts}/tests.json`
+                  const log = `${artifacts}/enumerate-tests.log`
+                  const listed = yield* startXcodebuild({
+                    arguments: [
+                      'test-without-building',
+                      ...target(own),
+                      '-enumerate-tests',
+                      '-test-enumeration-format',
+                      'json',
+                      '-test-enumeration-output-path',
+                      output,
+                    ],
+                    directory: request.directory,
+                    log,
+                    testEnvironment: request.testEnvironment,
+                  })
+                  const status = yield* listed.exitStatus
+                  const enumeration = Match.valueTags(status, {
+                    Exited: ({ code }) => code === 0,
+                    Signaled: () => false,
+                  })
+                    ? yield* decodeEnumeration(yield* fileSystem.readFileString(output))
+                    : null
+                  const errors =
+                    enumeration === null
+                      ? explainTestRunExit(status, [], yield* fileSystem.readFileString(log))
+                      : (enumeration.errors ?? []).map(message =>
+                          Issue.make({ message, location: null }),
+                        )
+                  const identifiers = enumeration === null ? [] : listTestIdentifiers(enumeration)
+                  return {
+                    log,
+                    errors,
+                    selected:
+                      request.filters.length === 0
+                        ? identifiers
+                        : identifiers.filter(identifier =>
+                            request.filters.some(filter => identifier.includes(filter)),
+                          ),
+                  }
+                })
+              : null
+            if (listing !== null && (listing.errors.length > 0 || listing.selected.length === 0)) {
+              return Stream.make(
+                RunnerStopped.make({
+                  ending: 'tested',
+                  buildDuration,
+                  testDuration: Duration.zero,
+                  tests: [],
+                  errors: listing.errors,
+                  log: listing.log,
+                }),
+              )
+            }
+            const plan =
+              listing === null
+                ? [{ destination: own, only: [] }]
+                : splitIntoShards(listing.selected, request.destinations.length, timings).map(
+                    (only, index) => ({
+                      destination: request.destinations[index],
+                      only,
+                    }),
+                  )
+            const workers = yield* Effect.forEach(
+              plan,
+              ({ destination, only }, index) =>
+                Effect.gen(function* () {
+                  const suffix = plan.length === 1 ? '' : `-${index + 1}`
+                  const stream = `${artifacts}/test-stream${suffix}.json`
+                  const workerBundle = `${artifacts}/test${suffix}.xcresult`
+                  const log = `${artifacts}/test${suffix}.log`
+                  yield* fileSystem.writeFileString(stream, '')
+                  const xcodebuild = yield* startXcodebuild({
+                    arguments: [
+                      'test-without-building',
+                      ...target(destination),
+                      ...(request.rerun === null
+                        ? []
+                        : Match.valueTags(request.rerun, {
+                            RetryOnFailure: ({ retries }) => [
+                              '-retry-tests-on-failure',
+                              '-test-iterations',
+                              `${retries + 1}`,
+                            ],
+                            RepeatUntilFailure: ({ runs }) => [
+                              '-run-tests-until-failure',
+                              '-test-iterations',
+                              `${runs}`,
+                            ],
+                          })),
+                      ...only.map(identifier => `-only-testing:${identifier}`),
+                      '-collect-test-diagnostics',
+                      'never',
+                      '-resultStreamPath',
+                      stream,
+                      '-resultBundlePath',
+                      workerBundle,
+                    ],
+                    directory: request.directory,
+                    log,
+                    testEnvironment: request.testEnvironment,
+                  })
+                  const interrupting = yield* Deferred.await(stopRequested).pipe(
+                    Effect.andThen(xcodebuild.interrupt),
+                    Effect.forkScoped,
+                  )
+                  const exited = yield* Deferred.make<void>()
+                  const exit = yield* Effect.timed(xcodebuild.exitStatus).pipe(
+                    Effect.ensuring(Deferred.succeed(exited, undefined)),
+                    Effect.forkScoped,
+                  )
+                  return { destination, stream, workerBundle, log, interrupting, exited, exit }
+                }),
+              { concurrency: 1 },
             )
 
             const stopped = Effect.gen(function* () {
-              const [testDuration, testStatus] = yield* Fiber.join(exit)
-              yield* Fiber.interrupt(interruptingTests)
+              const ended = yield* Effect.forEach(
+                workers,
+                worker =>
+                  Fiber.join(worker.exit).pipe(
+                    Effect.tap(Fiber.interrupt(worker.interrupting)),
+                    Effect.map(([duration, status]) => ({ ...worker, duration, status })),
+                  ),
+                { concurrency: 'unbounded' },
+              )
+              if (ended.length > 1) {
+                yield* spawner.string(
+                  ChildProcess.make('xcrun', [
+                    'xcresulttool',
+                    'merge',
+                    ...ended.map(({ workerBundle }) => workerBundle),
+                    '--output-path',
+                    bundle,
+                  ]),
+                )
+                const logs = yield* Effect.forEach(
+                  ended,
+                  ({ destination, log }, index) =>
+                    Effect.map(
+                      fileSystem.readFileString(log),
+                      text => `==== worker ${index + 1}: ${destination.label}\n${text}`,
+                    ),
+                  { concurrency: 1 },
+                )
+                yield* fileSystem.writeFileString(testLog, logs.join('\n'))
+              }
               const results = yield* decodeTestResults(
                 yield* spawner.string(
                   ChildProcess.make('xcrun', [
@@ -231,26 +387,42 @@ const XcodebuildTestRunner = Layer.effect(
                       ),
                     )
                 : { tests: results, exportError: [] }
+              const exitErrors = yield* Effect.forEach(
+                ended,
+                ({ status, log }) =>
+                  Effect.map(fileSystem.readFileString(log), text =>
+                    explainTestRunExit(status, tests, text),
+                  ),
+                { concurrency: 1 },
+              )
+              const measured = tests.filter(
+                test => test.status === 'passed' || test.status === 'failed',
+              )
+              yield* fileSystem.makeDirectory(`${project}/timings`, { recursive: true })
+              yield* fileSystem.writeFileString(
+                timingsFile,
+                yield* encodeTimings({
+                  ...timings,
+                  ...Object.fromEntries(
+                    measured.map(test => [test.id.toString(), Duration.toMillis(test.duration)]),
+                  ),
+                }),
+              )
 
               return RunnerStopped.make({
                 ending: (yield* Deferred.isDone(stopRequested)) ? 'interrupted' : 'tested',
                 buildDuration,
-                testDuration,
+                testDuration: ended.map(({ duration }) => duration).reduce(Duration.max),
                 tests,
-                errors: [
-                  ...exportError,
-                  ...explainTestRunExit(
-                    testStatus,
-                    tests,
-                    yield* fileSystem.readFileString(testLog),
-                  ),
-                ],
+                errors: [...exportError, ...exitErrors.flat()],
+                log: testLog,
               })
             })
 
-            return followTestAttempts(stream, exited).pipe(
-              Stream.concat(Stream.fromEffect(stopped)),
-            )
+            return Stream.mergeAll(
+              workers.map(({ stream, exited }) => followTestAttempts(stream, exited)),
+              { concurrency: 'unbounded' },
+            ).pipe(Stream.concat(Stream.fromEffect(stopped)))
           }),
         ).pipe(Stream.provideContext(services), Stream.orDie),
     })

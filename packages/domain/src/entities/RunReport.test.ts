@@ -29,9 +29,11 @@ const report = {
   name: 'unit · iphone',
   scheme: 'Sample',
   destination: 'iPhone 18 Pro, iOS 27.3',
+  slowTestThreshold: Duration.millis(300),
   buildDuration: Duration.seconds(20),
   testDuration: Duration.seconds(3),
   iteration: null,
+  log: '/work/test.log',
 }
 
 describe(RunReport, () => {
@@ -106,6 +108,27 @@ describe(RunReport, () => {
       run.count('expectedFailure'),
       run.count('skipped'),
     ]).toStrictEqual([2, 1, 1, 1])
+  })
+
+  it('counts as slow only a passing test that took longer than the threshold', () => {
+    const run = RunReport.make({
+      ...report,
+      ending: 'tested',
+      tests: [],
+      errors: [],
+      passesWithNoTests: false,
+    })
+    const took = (status: TestStatus, millis: number) =>
+      TestResult.make({
+        ...result('ArithmeticTests/testTakesTime()', status),
+        duration: Duration.millis(millis),
+      })
+
+    expect([
+      run.isSlow(took('passed', 301)),
+      run.isSlow(took('passed', 300)),
+      run.isSlow(took('failed', 900)),
+    ]).toStrictEqual([true, false, false])
   })
 
   it.effect.each([

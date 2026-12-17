@@ -15,6 +15,8 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
   name: Schema.NonEmptyString,
   scheme: Schema.NonEmptyString,
   destination: Schema.NonEmptyString,
+  /** A passing test that took longer is slow. */
+  slowTestThreshold: Schema.Duration,
   passesWithNoTests: Schema.Boolean,
   iteration: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   attempts: Schema.Array(TestAttempt),
@@ -31,7 +33,7 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
 
     return {
       run: Run.make({ ...this, attempts }),
-      events: [TestAttempted.make({ attempt })],
+      events: [TestAttempted.make({ run: this.name, attempt })],
     }
   }
 
@@ -42,11 +44,13 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
     readonly testDuration: Duration.Duration
     readonly tests: ReadonlyArray<TestResult>
     readonly errors: ReadonlyArray<Issue>
+    readonly log: string
   }): { readonly report: RunReport; readonly events: ReadonlyArray<RunFinished> } {
     const report = RunReport.make({
       name: this.name,
       scheme: this.scheme,
       destination: this.destination,
+      slowTestThreshold: this.slowTestThreshold,
       passesWithNoTests: this.passesWithNoTests,
       iteration: this.iteration,
       ...end,

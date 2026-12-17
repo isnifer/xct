@@ -16,16 +16,9 @@ area: apps/cli, packages
 
 ## Steps
 
-1. Simulators: the named simulator of the model and OS, created when missing, booted, set up as the configuration says (keyboard, AutoFill, status bar, appearance, content size, Reduce Motion), tested by its UDID, and shut down when xct booted it.
-2. Physical devices, tested by their UDID.
-3. Devices test at once, the runs of a device one after another, with one summary of every run at the end.
-4. Test filters, and the arguments after `--` for xcodebuild.
-5. Workers: clones of the simulator, the tests split over them by their earlier durations, one result of them all.
-6. Ctrl-C, as `cli-ctrl-c-stops-the-run.md` says.
-7. A line per suite as vitest writes it, and the run's log path under its failures.
-8. `xct watch`: run again on every file change, with the keys a, f, u and q.
-9. Releases with the binary for arm64 and x86_64 (`ship-the-binary.md`); muon-tv's `mise.toml` takes `github:isnifer/xct`.
-10. muon-tv: `xct.config.ts` instead of `xct.config.json`, its `AGENTS.md` names it, and every `mise run test:*` task counts the same tests as the Swift xct on the same commit.
+1. `xct watch`: run again on every file change, with the keys a, f, u and q.
+2. Releases with the binary for arm64 and x86_64 (`ship-the-binary.md`); muon-tv's `mise.toml` takes `github:isnifer/xct`.
+3. muon-tv: `xct.config.ts` instead of `xct.config.json`, its `AGENTS.md` names it, and every `mise run test:*` task counts the same tests as the Swift xct on the same commit. Physical devices are first tested here, on muon-tv's Apple TV, by its owner.
 
 ## Acceptance criteria
 

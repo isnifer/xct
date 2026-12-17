@@ -17,4 +17,6 @@ export default class RunnerStopped extends Schema.TaggedClass<
   testDuration: Schema.Duration,
   tests: Schema.Array(TestResult),
   errors: Schema.Array(Issue),
+  /** The log of xcodebuild's last step, which says what the results do not. */
+  log: Schema.NonEmptyString,
 }) {}
