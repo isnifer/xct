@@ -87,4 +87,4 @@ A run builds one scheme and tests it on each of its `devices`:
 - `slowTestThreshold`: milliseconds after which a passing test shows as slow, under its suite; default 300, as in
   vitest. UI tests want more.
 
-`coverage` is not supported by 0.17 yet: a run that asks for it is refused before anything builds.
+`coverage` is not supported by 0.18 yet: a run that asks for it is refused before anything builds.
