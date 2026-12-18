@@ -21,6 +21,7 @@ import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import listTestIdentifiers from '#infrastructure/xcodebuild/listTestIdentifiers'
 import projectArtifactsFolder from '#infrastructure/xcodebuild/projectArtifactsFolder'
+import settleRecordedSnapshot from '#infrastructure/xcodebuild/settleRecordedSnapshot'
 import splitIntoShards from '#infrastructure/xcodebuild/splitIntoShards'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
 import TestEnumeration from '#infrastructure/xcodebuild/TestEnumeration'
@@ -417,7 +418,7 @@ const XcodebuildTestRunner = Layer.effect(
                 ending: (yield* Deferred.isDone(stopRequested)) ? 'interrupted' : 'tested',
                 buildDuration,
                 testDuration: ended.map(({ duration }) => duration).reduce(Duration.max),
-                tests,
+                tests: tests.map(settleRecordedSnapshot),
                 errors: [...exportError, ...exitErrors.flat()],
                 log: testLog,
               })
