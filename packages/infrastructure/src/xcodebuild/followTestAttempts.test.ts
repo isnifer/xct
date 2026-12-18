@@ -9,11 +9,15 @@ import * as Stream from 'effect/Stream'
 import followTestAttempts from './followTestAttempts'
 
 const fixture = `${import.meta.dirname}/../../fixtures/result-stream.json`
+const snapshotFixture = `${import.meta.dirname}/../../fixtures/result-stream-snapshot.json`
 
-const followRecorded = (edit: (lines: Array<string>) => Array<string>) =>
+const followRecorded = (
+  edit: (lines: Array<string>) => Array<string>,
+  recorded: string = fixture,
+) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
-    const lines = (yield* fileSystem.readFileString(fixture))
+    const lines = (yield* fileSystem.readFileString(recorded))
       .split('\n')
       .filter(line => line !== '')
     const stream = `${yield* fileSystem.makeTempDirectoryScoped()}/stream.json`
@@ -51,5 +55,35 @@ layer(BunFileSystem.layer)('followTestAttempts', it => {
           'Expected "Success" | "Failure" | "Skipped" | "Expected Failure"\n  at ["structuredPayload"]["test"]["testStatus"]["_value"]',
         )
       }),
+  )
+
+  it.effect(
+    'gives a test whose only failures are snapshots swift-snapshot-testing recorded as passed, as vitest does',
+    () =>
+      Effect.gen(function* () {
+        const output = yield* followRecorded(lines => lines, snapshotFixture)
+
+        expect(output.map(event => event instanceof TestAttempt && event.status)).toStrictEqual([
+          'passed',
+        ])
+      }),
+  )
+
+  it.effect('gives a test that recorded a snapshot and failed for another reason as failed', () =>
+    Effect.gen(function* () {
+      const output = yield* followRecorded(
+        lines =>
+          lines.map(line =>
+            line.includes('"test failure"')
+              ? line.replaceAll('No reference was found on disk.', 'XCTAssertEqual failed.')
+              : line,
+          ),
+        snapshotFixture,
+      )
+
+      expect(output.map(event => event instanceof TestAttempt && event.status)).toStrictEqual([
+        'failed',
+      ])
+    }),
   )
 })

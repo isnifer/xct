@@ -28,7 +28,7 @@ layer(BunFileSystem.layer)('the result stream xcodebuild writes', it => {
         expect(
           lines.map(line => {
             const event = decode(line)
-            return event instanceof TestAttempt ? event._tag : event.name._value
+            return '_tag' in event ? event._tag : event.name._value
           }),
         ).toStrictEqual([
           ...Array.from({ length: 10 }, () => 'TestAttempt'),

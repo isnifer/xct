@@ -472,6 +472,27 @@ layer(BunServices.layer, { excludeTestServices: true })(
     )
 
     it.effect.skipIf(isOff)(
+      'tells while the run goes that a test whose only failure is a recorded snapshot passed',
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem
+          yield* fileSystem.remove(`${FIXTURES}/Snapshots/Tests/SnapshotsTests/__Snapshots__`, {
+            recursive: true,
+            force: true,
+          })
+
+          const { progress } = yield* runFixture('Snapshots', 'Snapshots-Package')
+
+          expect(
+            progress.map(
+              event => event instanceof TestAttempt && [event.id.toString(), event.status],
+            ),
+          ).toStrictEqual([['SnapshotsTests/GreetingTests/testGreets()', 'passed']])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
       'passes the arguments a run gives xcodebuild',
       () =>
         Effect.gen(function* () {

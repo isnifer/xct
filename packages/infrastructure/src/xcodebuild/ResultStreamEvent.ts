@@ -64,7 +64,69 @@ const IssueEmitted = Schema.Struct({
   }),
 })
 
-const handled = new Set(['testFinished', 'testSuiteFinished', 'issueEmitted'])
+/** A section of the run's log opened; a test's own section names its suite and the test: `Suite/test()`. */
+const LogSectionCreated = Schema.Struct({
+  name: wrapped(Schema.Literal('logSectionCreated')),
+  structuredPayload: Schema.Struct({
+    sectionIndex: wrapped(Schema.NonEmptyString),
+    head: Schema.Struct({
+      suiteName: Schema.optionalKey(wrapped(Schema.NonEmptyString)),
+      testName: Schema.optionalKey(wrapped(Schema.NonEmptyString)),
+    }),
+  }),
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      _tag: Schema.tag('LogSectionCreated'),
+      section: Schema.NonEmptyString,
+      test: Schema.NullOr(Schema.NonEmptyString),
+    }),
+    {
+      decode: SchemaGetter.transform(({ structuredPayload: { sectionIndex, head } }) => ({
+        _tag: 'LogSectionCreated' as const,
+        section: sectionIndex._value,
+        test:
+          head.suiteName !== undefined && head.testName !== undefined
+            ? `${head.suiteName._value}/${head.testName._value}`
+            : null,
+      })),
+      encode: SchemaGetter.forbidden(() => 'xct never writes a result stream'),
+    },
+  ),
+)
+
+/** A message of the run's log in its section: a failure of a test is a `test failure` in the test's section. */
+const LogMessageEmitted = Schema.Struct({
+  name: wrapped(Schema.Literal('logMessageEmitted')),
+  structuredPayload: Schema.Struct({
+    sectionIndex: wrapped(Schema.NonEmptyString),
+    message: Schema.Struct({ type: wrapped(Schema.String), title: wrapped(Schema.String) }),
+  }),
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      _tag: Schema.tag('LogMessageEmitted'),
+      section: Schema.NonEmptyString,
+      testFailure: Schema.NullOr(Schema.String),
+    }),
+    {
+      decode: SchemaGetter.transform(({ structuredPayload: { sectionIndex, message } }) => ({
+        _tag: 'LogMessageEmitted' as const,
+        section: sectionIndex._value,
+        testFailure: message.type._value === 'test failure' ? message.title._value : null,
+      })),
+      encode: SchemaGetter.forbidden(() => 'xct never writes a result stream'),
+    },
+  ),
+)
+
+const handled = new Set([
+  'testFinished',
+  'testSuiteFinished',
+  'issueEmitted',
+  'logSectionCreated',
+  'logMessageEmitted',
+])
 
 /** Any other event of the stream: xct does not read it. */
 const Other = Schema.Struct({
@@ -80,7 +142,14 @@ const Other = Schema.Struct({
  * events stay as xcodebuild writes them. Apple does not document the format: the schema names exactly the fields xct
  * reads, so a change in them is a decode error, not a wrong report.
  */
-const ResultStreamEvent = Schema.Union([TestFinished, SuiteFinished, IssueEmitted, Other])
+const ResultStreamEvent = Schema.Union([
+  TestFinished,
+  SuiteFinished,
+  IssueEmitted,
+  LogSectionCreated,
+  LogMessageEmitted,
+  Other,
+])
 type ResultStreamEvent = typeof ResultStreamEvent.Type
 
 export default ResultStreamEvent
