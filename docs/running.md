@@ -62,7 +62,8 @@ about 30 seconds to cancel its test session. A second Ctrl-C quits at once.
 ## Bail
 
 `--bail <number>` stops every run once that many tests failed, and no later run starts, as vitest does. A run it stops
-on another device before any of its tests failed is marked `↓` and `Cancelled by --bail`.
+on another device before any of its tests failed is marked `↓` and `Cancelled by --bail`. The test a stop kills,
+with `--bail` or Ctrl-C, counts as skipped, as vitest skips the tests a cancelled run does not finish.
 
 ## Exit status
 

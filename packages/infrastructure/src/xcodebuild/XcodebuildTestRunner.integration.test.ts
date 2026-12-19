@@ -295,6 +295,24 @@ layer(BunServices.layer, { excludeTestServices: true })(
     )
 
     it.effect.skipIf(isOff)(
+      'counts the test a stop killed as skipped, as vitest skips the tests a cancelled run did not finish',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', {
+            testEnvironment: { SAMPLE_SLOW: '120' },
+            stop: 'atFirstAttempt',
+          })
+
+          expect(
+            stopped.tests
+              .filter(test => test.id.toString() === 'SampleTests/ArithmeticTests/testTakesTime()')
+              .map(test => [test.status, test.issues]),
+          ).toStrictEqual([['skipped', []]])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
       'retries a test that failed until it passes, and reports it as flaky with the failure of its first run',
       () =>
         Effect.gen(function* () {

@@ -27,6 +27,7 @@ import projectArtifactsFolder from '#infrastructure/xcodebuild/projectArtifactsF
 import readSnapshotChange from '#infrastructure/xcodebuild/readSnapshotChange'
 import readSnapshotFile from '#infrastructure/xcodebuild/readSnapshotFile'
 import settleRecordedSnapshot from '#infrastructure/xcodebuild/settleRecordedSnapshot'
+import skipTestKilledByStop from '#infrastructure/xcodebuild/skipTestKilledByStop'
 import splitIntoShards from '#infrastructure/xcodebuild/splitIntoShards'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
 import TestEnumeration from '#infrastructure/xcodebuild/TestEnumeration'
@@ -435,7 +436,9 @@ const XcodebuildTestRunner = Layer.effect(
                 ending: stoppedEarly ? yield* Deferred.await(stopRequested) : 'tested',
                 buildDuration,
                 testDuration: ended.map(({ duration }) => duration).reduce(Duration.max),
-                tests: tests.map(settleRecordedSnapshot),
+                tests: tests
+                  .map(settleRecordedSnapshot)
+                  .map(test => (stoppedEarly ? skipTestKilledByStop(test) : test)),
                 snapshots: tests.flatMap(test =>
                   test.issues.flatMap(issue => {
                     const change = readSnapshotChange(issue.message)
