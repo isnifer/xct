@@ -263,20 +263,19 @@ export default class RunTestsUseCase extends Context.Service<
               : Effect.as(Deferred.await(bail.done), 'cancelled' as const),
           )
 
-          const reports = yield* Effect.gen(function* () {
-            const reserved = yield* Effect.forEach(
-              lanes,
-              lane =>
-                Effect.gen(function* () {
-                  const taken: Array<string> = []
-                  const [first] = lane
-                  const own = yield* reserveDestination(first.device, taken)
-                  return { lane, taken, destinations: [own] }
-                }),
-              { concurrency: 1 },
-            )
-
-            return yield* Effect.forEach(
+          const reserved = yield* Effect.forEach(
+            lanes,
+            lane =>
+              Effect.gen(function* () {
+                const taken: Array<string> = []
+                const [first] = lane
+                const own = yield* reserveDestination(first.device, taken)
+                return { lane, taken, destinations: [own] }
+              }),
+            { concurrency: 1 },
+          )
+          const runPass = (iteration: number | null) =>
+            Effect.forEach(
               reserved,
               ({ lane, taken, destinations }) =>
                 Effect.forEach(
@@ -301,7 +300,7 @@ export default class RunTestsUseCase extends Context.Service<
                           : ({ _tag: 'RepeatUntilFailure', runs: request.repeat } as const)
                       const report = yield* runOne(
                         RunnerRequest.make({
-                          name: `${run.name} · ${device.name}`,
+                          name: `${run.name} · ${device.name}${iteration === null ? '' : ` · iteration ${iteration}`}`,
                           root: directory,
                           folder: `${run.name}-${device.name}`,
                           directory: runDirectory,
@@ -311,7 +310,7 @@ export default class RunTestsUseCase extends Context.Service<
                           filters: request.filters,
                           passesWithNoTests: request.passWithNoTests,
                           updateSnapshots: request.updateSnapshots,
-                          iteration: null,
+                          iteration,
                           xcodebuildArgs: [...run.xcodebuildArgs, ...request.xcodebuildArgs],
                           testEnvironment: run.testEnvironment,
                           rerun,
@@ -325,13 +324,29 @@ export default class RunTestsUseCase extends Context.Service<
                   { concurrency: 1 },
                 ),
               { concurrency: 'unbounded' },
+            ).pipe(
+              Effect.map(lanesRan =>
+                lanesRan
+                  .flat()
+                  .toSorted((a, b) => a.index - b.index)
+                  .map(({ report }) => report),
+              ),
             )
-          })
 
+          const reports: Array<RunReport> = []
+          for (const iteration of request.iterations === null
+            ? [null]
+            : Array.from({ length: request.iterations }, (_, pass) => pass + 1)) {
+            const pass = yield* runPass(iteration)
+            reports.push(...pass)
+            if (
+              pass.some(report => report.ending === 'interrupted')
+              || (bail !== null && (yield* Deferred.isDone(bail.done)))
+            ) {
+              break
+            }
+          }
           return reports
-            .flat()
-            .toSorted((a, b) => a.index - b.index)
-            .map(({ report }) => report)
         }),
       })
     }),

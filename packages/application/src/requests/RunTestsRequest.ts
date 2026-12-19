@@ -21,6 +21,8 @@ export default class RunTestsRequest extends Schema.Class<
     retry: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     /** Runs of each test until it fails, as xcodebuild's `-run-tests-until-failure`, instead of each run's `retry`; null repeats nothing. */
     repeat: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(2))),
+    /** Passes over every chosen run, one after the other, to catch failures that depend on the tests before; null makes one. */
+    iterations: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(2))),
     /** A run that finds no tests passes instead of failing. */
     passWithNoTests: Schema.Boolean,
     /** Snapshot tests rewrite the references they no longer match. */

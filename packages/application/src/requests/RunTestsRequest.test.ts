@@ -9,6 +9,7 @@ const choice = {
   devices: [],
   physical: false,
   bail: 0,
+  iterations: null,
   passWithNoTests: false,
   updateSnapshots: false,
   filters: [],

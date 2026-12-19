@@ -51,6 +51,7 @@ const choice = (runs: ReadonlyArray<string> = []) =>
     bail: 0,
     retry: null,
     repeat: null,
+    iterations: null,
     passWithNoTests: false,
     updateSnapshots: false,
     filters: [],
@@ -420,6 +421,68 @@ describe(RunTestsUseCase, () => {
   )
 
   it.effect(
+    'runs every chosen run as many times over as --iterations says, each pass in its own iteration',
+    () =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([stopped], {
+          config: {
+            macs: { mac: {} },
+            runs: ['unit', 'later'].map(name => ({ name, scheme: 'Sample', devices: ['mac'] })),
+          },
+          request: RunTestsRequest.make({ ...choice(), iterations: 2 }),
+        })
+
+        const reports = yield* ran
+
+        expect([
+          handed.map(request => [request.name, request.iteration]),
+          reports.map(report => [report.name, report.iteration]),
+        ]).toStrictEqual([
+          [
+            ['unit · mac · iteration 1', 1],
+            ['later · mac · iteration 1', 1],
+            ['unit · mac · iteration 2', 2],
+            ['later · mac · iteration 2', 2],
+          ],
+          [
+            ['unit · mac · iteration 1', 1],
+            ['later · mac · iteration 1', 1],
+            ['unit · mac · iteration 2', 2],
+            ['later · mac · iteration 2', 2],
+          ],
+        ])
+      }),
+  )
+
+  it.effect.each([
+    { stop: 'interrupted', bail: 0 },
+    { stop: 'cancelled', bail: 1 },
+  ] as const)('starts no next iteration once a pass was $stop', ({ stop, bail }) =>
+    Effect.gen(function* () {
+      const { ran, handed } = runTests([], {
+        config: ONE_RUN,
+        request: RunTestsRequest.make({ ...choice(), iterations: 3, bail }),
+        runner: () =>
+          Stream.make(
+            ...(stop === 'cancelled' ? [subtractsFails] : []),
+            RunnerStopped.make({
+              ...stopped,
+              ending: stop,
+              tests: stop === 'cancelled' ? [failedSubtracts] : [],
+            }),
+          ),
+      })
+
+      const reports = yield* ran
+
+      expect([
+        handed.map(request => request.name),
+        reports.map(report => report.name),
+      ]).toStrictEqual([['unit · mac · iteration 1'], ['unit · mac · iteration 1']])
+    }),
+  )
+
+  it.effect(
     'tells each attempt as it finishes, then the report of the results the runner gives at its end',
     () =>
       Effect.gen(function* () {
@@ -506,6 +569,7 @@ describe(RunTestsUseCase, () => {
             bail: 0,
             retry: null,
             repeat: null,
+            iterations: null,
             passWithNoTests: true,
             updateSnapshots: false,
             filters: [],

@@ -273,6 +273,7 @@ const watch = Command.make(
       bail: 0,
       retry: null,
       repeat: null,
+      iterations: null,
       passWithNoTests,
       updateSnapshots: false,
       filters,
@@ -500,6 +501,14 @@ const xct = Command.make(
       Flag.map(Option.getOrNull),
       Flag.withSchema(RunTestsRequest.fields.repeat),
     ),
+    iterations: Flag.Int('iterations').pipe(
+      Flag.withDescription(
+        'Run every chosen run this many times over, one pass after the other, to catch failures that depend on the tests before.',
+      ),
+      Flag.optional,
+      Flag.map(Option.getOrNull),
+      Flag.withSchema(RunTestsRequest.fields.iterations),
+    ),
     update: Flag.Boolean('update').pipe(
       Flag.withAlias('u'),
       Flag.withDescription(
@@ -518,6 +527,7 @@ const xct = Command.make(
     bail,
     retry,
     repeat,
+    iterations,
     update,
   }) {
     const path = yield* Path.Path
@@ -531,6 +541,7 @@ const xct = Command.make(
           bail,
           retry,
           repeat,
+          iterations,
           passWithNoTests,
           updateSnapshots: update,
           filters,

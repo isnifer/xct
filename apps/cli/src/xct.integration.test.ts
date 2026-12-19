@@ -503,6 +503,56 @@ describe('xct', () => {
       }),
   )
 
+  it.effect.skipIf(isOff)(
+    'runs the chosen run as many times over as --iterations says, each pass with its own log, and exits with the worst',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--iterations', '2', '--run', 'failing')
+        const lines = stdout.split('\n')
+
+        expect([
+          exitCode,
+          lines.filter(line => line.startsWith('× failing · mac')),
+          lines
+            .filter(line => line.startsWith(' log: '))
+            .map(line => line.split('/').slice(-2).join('/')),
+        ]).toStrictEqual([
+          1,
+          [
+            '× failing · mac · iteration 1 · Sample · macOS',
+            '× failing · mac · iteration 2 · Sample · macOS',
+          ],
+          ['failing-mac-iteration-1/test.log', 'failing-mac-iteration-2/test.log'],
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'starts no next iteration once --bail stopped a pass',
+    () =>
+      Effect.gen(function* () {
+        const { stdout } = yield* xct('--iterations', '2', '--bail', '1', '--run', 'failing')
+
+        expect([
+          stdout.includes('× failing · mac · iteration 1'),
+          stdout.includes('iteration 2'),
+        ]).toStrictEqual([true, false])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)('refuses --iterations under 2 and exits with 1', () =>
+    Effect.gen(function* () {
+      const { stdout, stderr, exitCode } = yield* xct('--iterations', '1', '--run', 'sample')
+
+      expect([
+        exitCode,
+        `${stdout}${stderr}`.includes('Invalid value for flag --iterations: "1"'),
+      ]).toStrictEqual([1, true])
+    }),
+  )
+
   it.effect.skipIf(isOff)('refuses a negative --retry and exits with 1', () =>
     Effect.gen(function* () {
       const { stdout, stderr, exitCode } = yield* xct('--retry', '-1', '--run', 'flaky')

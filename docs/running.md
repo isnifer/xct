@@ -11,6 +11,7 @@ xct -u                            # rewrite the snapshots that do not match thei
 xct --bail 1                      # stop once this many tests failed; no later run starts
 xct --retry 2                     # run a failed test again up to 2 times, instead of each run's retry
 xct --repeat 5                    # run each test up to 5 times, stopping it at its first failure, to find flaky ones
+xct --iterations 3                # run the whole choice 3 times over, each pass with its own logs
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag
