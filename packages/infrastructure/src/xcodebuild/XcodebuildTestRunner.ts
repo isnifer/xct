@@ -459,7 +459,9 @@ const XcodebuildTestRunner = Layer.effect(
             })
 
             return Stream.mergeAll(
-              workers.map(({ stream, exited }) => followTestAttempts(stream, exited)),
+              workers.map(({ stream, exited }) =>
+                followTestAttempts(stream, exited, stopRequested),
+              ),
               { concurrency: 'unbounded' },
             ).pipe(Stream.concat(Stream.fromEffect(stopped)))
           }),

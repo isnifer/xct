@@ -10,10 +10,12 @@ import followTestAttempts from './followTestAttempts'
 
 const fixture = `${import.meta.dirname}/../../fixtures/result-stream.json`
 const snapshotFixture = `${import.meta.dirname}/../../fixtures/result-stream-snapshot.json`
+const stoppedFixture = `${import.meta.dirname}/../../fixtures/result-stream-stopped.json`
 
 const followRecorded = (
   edit: (lines: Array<string>) => Array<string>,
   recorded: string = fixture,
+  stopped = false,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
@@ -24,8 +26,12 @@ const followRecorded = (
     yield* fileSystem.writeFileString(stream, `${edit(lines).join('\n')}\n`)
     const exited = yield* Deferred.make<void>()
     yield* Deferred.succeed(exited, undefined)
+    const stopRequested = yield* Deferred.make<void>()
+    if (stopped) {
+      yield* Deferred.succeed(stopRequested, undefined)
+    }
 
-    return yield* Stream.runCollect(followTestAttempts(stream, exited))
+    return yield* Stream.runCollect(followTestAttempts(stream, exited, stopRequested))
   })
 
 layer(BunFileSystem.layer)('followTestAttempts', it => {
@@ -85,5 +91,20 @@ layer(BunFileSystem.layer)('followTestAttempts', it => {
         'failed',
       ])
     }),
+  )
+
+  it.effect.each([
+    { stopped: true, status: 'skipped' },
+    { stopped: false, status: 'failed' },
+  ])(
+    'gives the test a stop ended as skipped, as vitest skips what a cancelled run does not finish: $status',
+    ({ stopped, status }) =>
+      Effect.gen(function* () {
+        const output = yield* followRecorded(lines => lines, stoppedFixture, stopped)
+
+        expect(output.map(event => event instanceof TestAttempt && event.status)).toStrictEqual([
+          status,
+        ])
+      }),
   )
 })

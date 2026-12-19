@@ -156,7 +156,7 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
-    'stops at the first failed test with --bail 1, starts no later run, and exits with 1',
+    'stops at the first failed test with --bail 1, skips the test it stops, starts no later run, and exits with 1',
     () =>
       Effect.gen(function* () {
         const { stdout, exitCode } = yield* xct(
@@ -174,10 +174,18 @@ describe('xct', () => {
         expect([
           exitCode,
           lines.includes('FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()'),
-          lines.filter(line => line.startsWith(' ✓') && line.includes('testTakesTime()')),
+          lines
+            .filter(line => line.includes('testTakesTime()'))
+            .map(line => line.slice(0, line.indexOf('testTakesTime()'))),
           stdout.includes('|slow · mac|'),
           stdout.includes('Interrupted'),
-        ]).toStrictEqual([1, true, [], false, false])
+        ]).toStrictEqual([
+          1,
+          true,
+          [' ↓ |failing-then-slow · mac| SampleTests/ArithmeticTests/'],
+          false,
+          false,
+        ])
       }),
     BUILD_AND_TEST_TIMEOUT,
   )
