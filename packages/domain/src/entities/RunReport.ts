@@ -4,7 +4,7 @@ import * as Schema from 'effect/Schema'
 import Issue from '#domain/value-objects/Issue'
 import RunEnding from '#domain/value-objects/RunEnding'
 import type RunOutcome from '#domain/value-objects/RunOutcome'
-import SnapshotChange from '#domain/value-objects/SnapshotChange'
+import Snapshot from '#domain/value-objects/Snapshot'
 import type TestStatus from '#domain/value-objects/TestStatus'
 import TestResult from './TestResult'
 
@@ -24,7 +24,7 @@ export default class RunReport extends Schema.Class<RunReport, Brand.Brand<'RunR
     tests: Schema.Array(TestResult),
     errors: Schema.Array(Issue),
     /** What happened to each snapshot the tests compared. */
-    snapshots: Schema.Array(SnapshotChange),
+    snapshots: Schema.Array(Snapshot),
     passesWithNoTests: Schema.Boolean,
     /** The log of xcodebuild, which says what the results do not. */
     log: Schema.NonEmptyString,

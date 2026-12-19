@@ -193,7 +193,7 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
-    'counts the snapshots swift-snapshot-testing wrote, found wrong and rewrote',
+    'counts the snapshots swift-snapshot-testing wrote, found wrong and rewrote, and lists those it wrote and rewrote',
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem
@@ -210,12 +210,23 @@ describe('xct', () => {
         expect(
           [written, wrong, rewritten].map(({ stdout, exitCode }) => [
             exitCode,
-            stdout.split('\n').filter(line => line.startsWith(' Snapshots')),
+            stdout
+              .split('\n')
+              .filter(
+                line =>
+                  line.startsWith(' Snapshots') || line.startsWith(' +') || line.startsWith(' ~'),
+              ),
           ]),
         ).toStrictEqual([
-          [0, [' Snapshots 1 written']],
+          [
+            0,
+            [
+              ' + SnapshotsTests/GreetingTests/testGreets() ❯ Tests/SnapshotsTests/__Snapshots__/GreetingTests/testGreets.1.txt',
+              ' Snapshots 1 written',
+            ],
+          ],
           [1, [' Snapshots 1 failed']],
-          [0, [' Snapshots 1 updated']],
+          [0, [' ~ SnapshotsTests/GreetingTests/testGreets()', ' Snapshots 1 updated']],
         ])
       }).pipe(Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,

@@ -13,14 +13,14 @@ import markOf from './markOf'
  * `directory` are written relative to it.
  */
 export default function formatRunReport(report: RunReport, directory: string): string {
+  const relative = (file: string) =>
+    file.startsWith(`${directory}/`) ? file.slice(directory.length + 1) : file
   const describe = (issue: Issue) =>
     styleText('red', issue.message)
     + (issue.location === null
       ? ''
       : `\n${styleText('dim', '  ❯ ')}${[
-          issue.location.file.startsWith(`${directory}/`)
-            ? issue.location.file.slice(directory.length + 1)
-            : issue.location.file,
+          relative(issue.location.file),
           issue.location.line,
           ...(issue.location.column === null ? [] : [issue.location.column]),
         ].join(':')}`)
@@ -35,6 +35,7 @@ export default function formatRunReport(report: RunReport, directory: string): s
   }
 
   const failed = report.tests.filter(test => test.status === 'failed')
+  const recorded = report.snapshots.filter(snapshot => snapshot.change !== 'failed')
   const flaky = report.tests.filter(test => test.isFlaky)
 
   return [
@@ -51,6 +52,17 @@ export default function formatRunReport(report: RunReport, directory: string): s
             error => `\n${styleText(['red', 'bold'], 'ERROR')} ${describe(error)}`,
           ),
           styleText('dim', `\n log: ${report.log}`),
+        ]
+      : []),
+    ...(recorded.length > 0
+      ? [
+          '',
+          ...recorded.map(
+            snapshot =>
+              ` ${styleText('green', snapshot.change === 'written' ? '+' : '~')} ${snapshot.test.toString()}${
+                snapshot.file === null ? '' : styleText('dim', ` ❯ ${relative(snapshot.file)}`)
+              }`,
+          ),
         ]
       : []),
     ...(flaky.length > 0

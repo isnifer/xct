@@ -26,7 +26,8 @@ xct tells swift-snapshot-testing what to record through `SNAPSHOT_TESTING_RECORD
 `testEnvironment` gives: `failed` with `-u`, which rewrites the references that do not match and writes the missing
 ones; `never` on CI (`CI` set to anything but empty, `false` or `0`), as vitest writes no snapshots there. Otherwise the
 library writes only the missing references. A test whose only failures are snapshots the library recorded counts as
-passed. The Snapshots line under Tests counts the snapshots failed, written and updated.
+passed. The report lists each snapshot written (`+`, with its reference) and updated (`~`), and the Snapshots line
+under Tests counts the snapshots failed, written and updated.
 
 ## Several devices at once
 

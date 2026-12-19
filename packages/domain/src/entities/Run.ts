@@ -6,7 +6,7 @@ import RunFinished from '#domain/events/RunFinished'
 import TestAttempted from '#domain/events/TestAttempted'
 import type Issue from '#domain/value-objects/Issue'
 import type RunEnding from '#domain/value-objects/RunEnding'
-import type SnapshotChange from '#domain/value-objects/SnapshotChange'
+import type Snapshot from '#domain/value-objects/Snapshot'
 import TestAttempt from '#domain/value-objects/TestAttempt'
 import RunReport from './RunReport'
 import type TestResult from './TestResult'
@@ -45,7 +45,7 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
     readonly testDuration: Duration.Duration
     readonly tests: ReadonlyArray<TestResult>
     readonly errors: ReadonlyArray<Issue>
-    readonly snapshots: ReadonlyArray<SnapshotChange>
+    readonly snapshots: ReadonlyArray<Snapshot>
     readonly log: string
   }): { readonly report: RunReport; readonly events: ReadonlyArray<RunFinished> } {
     const report = RunReport.make({

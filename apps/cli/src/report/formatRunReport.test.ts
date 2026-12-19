@@ -3,6 +3,7 @@ import { describe, expect, it } from '@effect/vitest'
 import RunReport from '@xct/domain/entities/RunReport'
 import TestResult from '@xct/domain/entities/TestResult'
 import Issue from '@xct/domain/value-objects/Issue'
+import Snapshot from '@xct/domain/value-objects/Snapshot'
 import SourceLocation from '@xct/domain/value-objects/SourceLocation'
 import TestId from '@xct/domain/value-objects/TestId'
 import * as Duration from 'effect/Duration'
@@ -193,5 +194,33 @@ describe(formatRunReport, () => {
         .split('\n')
         .slice(1, 4),
     ).toStrictEqual(['↓ unit · mac · Sample · platform=macOS', '', notice])
+  })
+
+  it('lists the snapshots the library wrote and rewrote, with the reference it names, and not those that failed', () => {
+    const greets = TestId.fromIdentifier('SampleTests', 'GreetingTests/testGreets()')
+    const waves = TestId.fromIdentifier('SampleTests', 'GreetingTests/testWaves()')
+    const bows = TestId.fromIdentifier('SampleTests', 'GreetingTests/testBows()')
+
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          snapshots: [
+            Snapshot.make({
+              test: greets,
+              change: 'written',
+              file: `${DIRECTORY}/Tests/__Snapshots__/GreetingTests/testGreets.1.txt`,
+            }),
+            Snapshot.make({ test: waves, change: 'updated', file: null }),
+            Snapshot.make({ test: bows, change: 'failed', file: null }),
+          ],
+        }),
+      )
+        .split('\n')
+        .filter(line => line.startsWith(' +') || line.startsWith(' ~')),
+    ).toStrictEqual([
+      ' + SampleTests/GreetingTests/testGreets() ❯ Tests/__Snapshots__/GreetingTests/testGreets.1.txt',
+      ' ~ SampleTests/GreetingTests/testWaves()',
+    ])
   })
 })

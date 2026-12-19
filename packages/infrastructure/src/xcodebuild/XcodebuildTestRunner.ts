@@ -2,6 +2,7 @@ import TestRunner from '@xct/application/ports/TestRunner'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
 import type Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
+import Snapshot from '@xct/domain/value-objects/Snapshot'
 import * as Config from 'effect/Config'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
@@ -24,6 +25,7 @@ import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import listTestIdentifiers from '#infrastructure/xcodebuild/listTestIdentifiers'
 import projectArtifactsFolder from '#infrastructure/xcodebuild/projectArtifactsFolder'
 import readSnapshotChange from '#infrastructure/xcodebuild/readSnapshotChange'
+import readSnapshotFile from '#infrastructure/xcodebuild/readSnapshotFile'
 import settleRecordedSnapshot from '#infrastructure/xcodebuild/settleRecordedSnapshot'
 import splitIntoShards from '#infrastructure/xcodebuild/splitIntoShards'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
@@ -434,7 +436,18 @@ const XcodebuildTestRunner = Layer.effect(
                 testDuration: ended.map(({ duration }) => duration).reduce(Duration.max),
                 tests: tests.map(settleRecordedSnapshot),
                 snapshots: tests.flatMap(test =>
-                  test.issues.flatMap(issue => readSnapshotChange(issue.message) ?? []),
+                  test.issues.flatMap(issue => {
+                    const change = readSnapshotChange(issue.message)
+                    return change === null
+                      ? []
+                      : [
+                          Snapshot.make({
+                            test: test.id,
+                            change,
+                            file: readSnapshotFile(issue.message),
+                          }),
+                        ]
+                  }),
                 ),
                 errors: [...exportError, ...exitErrors.flat()],
                 log: testLog,

@@ -3,6 +3,7 @@ import { describe, expect, it } from '@effect/vitest'
 import RunReport from '@xct/domain/entities/RunReport'
 import TestResult from '@xct/domain/entities/TestResult'
 import Issue from '@xct/domain/value-objects/Issue'
+import Snapshot from '@xct/domain/value-objects/Snapshot'
 import TestId from '@xct/domain/value-objects/TestId'
 import * as Duration from 'effect/Duration'
 import formatRunsSummary from './formatRunsSummary'
@@ -19,6 +20,12 @@ const test = (identifier: string, status: TestResult['status']) =>
     issues: status === 'failed' ? [WHY] : [],
     failedAttempts: 0,
     attachments: [],
+  })
+const snapshot = (change: Snapshot['change']) =>
+  Snapshot.make({
+    test: TestId.fromIdentifier('AppUITests', 'CounterTests/addsOne()'),
+    change,
+    file: null,
   })
 const report = (device: string, fields: Partial<RunReport>) =>
   RunReport.make({
@@ -79,8 +86,8 @@ describe(formatRunsSummary, () => {
       stripVTControlCharacters(
         formatRunsSummary(
           [
-            report('iphone', { snapshots: ['written', 'failed'] }),
-            report('ipad', { snapshots: ['written'] }),
+            report('iphone', { snapshots: [snapshot('written'), snapshot('failed')] }),
+            report('ipad', { snapshots: [snapshot('written')] }),
           ],
           Duration.seconds(75),
         ),
