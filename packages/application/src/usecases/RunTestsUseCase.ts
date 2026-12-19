@@ -87,6 +87,9 @@ export default class RunTestsUseCase extends Context.Service<
           readonly done: Deferred.Deferred<void>
         } | null,
       ) {
+        const failuresToFail =
+          request.rerun?._tag === 'RetryOnFailure' ? request.rerun.retries + 1 : 1
+        const failures = new Map<string, number>()
         const ended = yield* Stream.runFoldEffect(
           runner.run(request, stop),
           (): Run | RunReport =>
@@ -105,9 +108,15 @@ export default class RunTestsUseCase extends Context.Service<
               : Match.valueTags(output, {
                   TestAttempt: attempt => {
                     const { run, events: recorded } = state.recordAttempt(attempt)
+                    const test = attempt.id.toString()
+                    const failedTimes =
+                      attempt.status === 'failed' ? (failures.get(test) ?? 0) + 1 : null
+                    if (failedTimes !== null) {
+                      failures.set(test, failedTimes)
+                    }
                     return events.publishAll(recorded).pipe(
                       Effect.andThen(
-                        bail !== null && attempt.status === 'failed'
+                        bail !== null && failedTimes === failuresToFail
                           ? Effect.flatMap(
                               Ref.updateAndGet(bail.failed, failed => failed + 1),
                               failed =>

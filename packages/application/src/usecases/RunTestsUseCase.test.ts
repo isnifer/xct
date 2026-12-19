@@ -243,6 +243,65 @@ describe(RunTestsUseCase, () => {
     }),
   )
 
+  it.effect.each([
+    { attempts: [subtractsFails, subtractsPasses], handed: ['unit · mac', 'later · mac'] },
+    { attempts: [subtractsFails, subtractsFails], handed: ['unit · mac'] },
+  ])(
+    'counts toward bail only the last allowed attempt of a retried test: $handed',
+    ({ attempts, handed: expected }) =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([], {
+          config: {
+            macs: { mac: {} },
+            runs: ['unit', 'later'].map(name => ({
+              name,
+              scheme: 'Sample',
+              devices: ['mac'],
+              retry: 1,
+            })),
+          },
+          request: RunTestsRequest.make({ ...choice(), bail: 1 }),
+          runner: request =>
+            Stream.concat(
+              Stream.fromIterable(request.name === 'unit · mac' ? attempts : []),
+              Stream.make(stopped),
+            ),
+        })
+
+        yield* ran
+
+        expect(handed.map(request => request.name)).toStrictEqual(expected)
+      }),
+  )
+
+  it.effect('counts a test toward bail once, however many of its attempts failed', () =>
+    Effect.gen(function* () {
+      const { ran, handed } = runTests([], {
+        config: {
+          macs: { mac: {} },
+          runs: ['unit', 'later'].map(name => ({
+            name,
+            scheme: 'Sample',
+            devices: ['mac'],
+            retry: 2,
+          })),
+        },
+        request: RunTestsRequest.make({ ...choice(), bail: 2 }),
+        runner: request =>
+          Stream.concat(
+            Stream.fromIterable(
+              request.name === 'unit · mac' ? [subtractsFails, subtractsFails, subtractsFails] : [],
+            ),
+            Stream.make(stopped),
+          ),
+      })
+
+      yield* ran
+
+      expect(handed.map(request => request.name)).toStrictEqual(['unit · mac', 'later · mac'])
+    }),
+  )
+
   it.effect('stops only once as many tests failed as bail says, counting every run', () =>
     Effect.gen(function* () {
       const { ran, handed } = runTests([], {

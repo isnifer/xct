@@ -16,7 +16,7 @@ export default defineConfig({
       devices: ['mac'],
       testEnvironment: { SAMPLE_SLOW: '60', SAMPLE_IGNORES_CTRL_C: '1' },
     },
-    { name: 'flaky', devices: ['mac'], testEnvironment: { SAMPLE_FLAKY: '1' } },
+    { name: 'flaky', devices: ['mac'], retry: 1, testEnvironment: { SAMPLE_FLAKY: '1' } },
     { name: 'covered', devices: ['mac'], coverage: { enabled: true, lines: 100 } },
     {
       name: 'undercovered',

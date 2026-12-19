@@ -183,6 +183,20 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'goes on with --bail past a failed test that passes on its retry',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--bail', '1', '--run', 'flaky')
+
+        expect([
+          exitCode,
+          stdout.split('\n').find(line => line.startsWith(' Tests')),
+        ]).toStrictEqual([0, expect.stringContaining('1 flaky')])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'exits with 0 when every test of the run passed',
     () =>
       Effect.gen(function* () {
