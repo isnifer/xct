@@ -5,6 +5,11 @@ export default defineConfig({
   runs: [
     { name: 'sample', devices: ['mac'] },
     { name: 'failing', devices: ['mac'], testEnvironment: { SAMPLE_FAIL: '1' } },
+    {
+      name: 'failing-then-slow',
+      devices: ['mac'],
+      testEnvironment: { SAMPLE_FAIL: '1', SAMPLE_SLOW: '60' },
+    },
     { name: 'slow', devices: ['mac'], testEnvironment: { SAMPLE_SLOW: '8' } },
     {
       name: 'slow-to-stop',

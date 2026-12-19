@@ -88,10 +88,10 @@ const runFixture = (
       ),
     )
     const firstAttempt = yield* Deferred.make<void>()
-    const stops: Record<Stop, Effect.Effect<void>> = {
+    const stops: Record<Stop, Effect.Effect<'interrupted'>> = {
       never: Effect.never,
-      atOnce: Effect.void,
-      atFirstAttempt: Deferred.await(firstAttempt),
+      atOnce: Effect.succeed('interrupted'),
+      atFirstAttempt: Effect.as(Deferred.await(firstAttempt), 'interrupted'),
     }
     const output = yield* Stream.runCollect(
       runner

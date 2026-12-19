@@ -223,4 +223,18 @@ describe(formatRunReport, () => {
       ' ~ SampleTests/GreetingTests/testWaves()',
     ])
   })
+
+  it('marks a run --bail cancelled before any of its tests failed, and says so', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          ending: 'cancelled',
+          tests: [test('ArithmeticTests/testAdds()')],
+        }),
+      )
+        .split('\n')
+        .filter(line => line.startsWith('↓') || line.startsWith(' Cancelled')),
+    ).toStrictEqual(['↓ unit · mac · Sample · platform=macOS', ' Cancelled by --bail'])
+  })
 })

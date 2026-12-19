@@ -9,7 +9,9 @@ export default class RunsNotPassed extends Schema.TaggedError<
   Brand.Brand<'RunsNotPassed'>
 >()('RunsNotPassed', { outcome: RunOutcome }) {
   override get [Runtime.errorExitCode]() {
-    return { passed: 0, failed: 1, noTests: 1, buildFailed: 2, interrupted: 130 }[this.outcome]
+    return { passed: 0, failed: 1, noTests: 1, cancelled: 1, buildFailed: 2, interrupted: 130 }[
+      this.outcome
+    ]
   }
 
   override readonly [Runtime.errorReported] = false

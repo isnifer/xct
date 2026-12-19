@@ -7,6 +7,8 @@ describe(RunOutcomeSeverity, () => {
     { outcomes: ['passed', 'passed'], worst: 'passed' },
     { outcomes: ['passed', 'noTests'], worst: 'noTests' },
     { outcomes: ['passed', 'failed', 'passed'], worst: 'failed' },
+    { outcomes: ['cancelled', 'failed', 'cancelled'], worst: 'failed' },
+    { outcomes: ['passed', 'cancelled'], worst: 'cancelled' },
     { outcomes: ['failed', 'buildFailed', 'passed'], worst: 'buildFailed' },
     { outcomes: ['buildFailed', 'interrupted', 'failed'], worst: 'interrupted' },
   ] as const)('ranks $worst worst of $outcomes', ({ outcomes, worst }) => {

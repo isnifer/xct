@@ -125,9 +125,9 @@ const XcodebuildTestRunner = Layer.effect(
             ]
             yield* fileSystem.remove(artifacts, { recursive: true, force: true })
             yield* fileSystem.makeDirectory(artifacts, { recursive: true })
-            const stopRequested = yield* Deferred.make<void>()
+            const stopRequested = yield* Deferred.make<Effect.Success<typeof stop>>()
             yield* stop.pipe(
-              Effect.andThen(Deferred.succeed(stopRequested, undefined)),
+              Effect.flatMap(ending => Deferred.succeed(stopRequested, ending)),
               Effect.forkScoped,
             )
 
@@ -156,7 +156,7 @@ const XcodebuildTestRunner = Layer.effect(
             if (yield* Deferred.isDone(stopRequested)) {
               return Stream.make(
                 RunnerStopped.make({
-                  ending: 'interrupted',
+                  ending: yield* Deferred.await(stopRequested),
                   buildDuration,
                   testDuration: Duration.zero,
                   tests: [],
@@ -430,8 +430,9 @@ const XcodebuildTestRunner = Layer.effect(
                 }),
               )
 
+              const stoppedEarly = yield* Deferred.isDone(stopRequested)
               return RunnerStopped.make({
-                ending: (yield* Deferred.isDone(stopRequested)) ? 'interrupted' : 'tested',
+                ending: stoppedEarly ? yield* Deferred.await(stopRequested) : 'tested',
                 buildDuration,
                 testDuration: ended.map(({ duration }) => duration).reduce(Duration.max),
                 tests: tests.map(settleRecordedSnapshot),

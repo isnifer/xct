@@ -269,6 +269,7 @@ const watch = Command.make(
       runs,
       devices,
       physical,
+      bail: 0,
       passWithNoTests,
       updateSnapshots: false,
       filters,
@@ -475,6 +476,11 @@ const xct = Command.make(
   'xct',
   {
     ...selection,
+    bail: Flag.Int('bail').pipe(
+      Flag.withDescription('Stop once this many tests failed; no later run starts.'),
+      Flag.withSchema(RunTestsRequest.fields.bail),
+      Flag.withDefault(0),
+    ),
     update: Flag.Boolean('update').pipe(
       Flag.withAlias('u'),
       Flag.withDescription(
@@ -490,6 +496,7 @@ const xct = Command.make(
     physical,
     reporter,
     passWithNoTests,
+    bail,
     update,
   }) {
     const path = yield* Path.Path
@@ -500,6 +507,7 @@ const xct = Command.make(
           runs,
           devices,
           physical,
+          bail,
           passWithNoTests,
           updateSnapshots: update,
           filters,

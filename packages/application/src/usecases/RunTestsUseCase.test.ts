@@ -13,6 +13,7 @@ import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import TestId from '@xct/domain/value-objects/TestId'
 import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import * as Cause from 'effect/Cause'
+import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
 import * as Exit from 'effect/Exit'
@@ -47,6 +48,7 @@ const choice = (runs: ReadonlyArray<string> = []) =>
     runs,
     devices: [],
     physical: false,
+    bail: 0,
     passWithNoTests: false,
     updateSnapshots: false,
     filters: [],
@@ -128,6 +130,7 @@ const runTests = (
     inUse?: ReadonlyArray<string>
     runner?: (
       request: RunnerRequest,
+      stop: Effect.Effect<'cancelled' | 'interrupted'>,
     ) => Stream.Stream<TestAttempt | LiveProgressLost | RunnerStopped>
   } = {},
 ) => {
@@ -159,9 +162,9 @@ const runTests = (
                 })),
             }),
             Layer.mock(TestRunner, {
-              run: runnerRequest => {
+              run: (runnerRequest, stop) => {
                 handed.push(runnerRequest)
-                return runner(runnerRequest)
+                return runner(runnerRequest, stop)
               },
             }),
             Layer.mock(SimulatorPool, {
@@ -195,7 +198,118 @@ const runTests = (
   return { ran, published, handed, listed, reserved }
 }
 
+const failedSubtracts = TestResult.make({
+  id: subtractsFails.id,
+  status: 'failed',
+  duration: Duration.millis(5),
+  issues: [Issue.make({ message: 'XCTAssertEqual failed', location: null })],
+  failedAttempts: 0,
+  attachments: [],
+})
+
 describe(RunTestsUseCase, () => {
+  it.effect('cancels with bail the runs that test on the other devices meanwhile', () =>
+    Effect.gen(function* () {
+      const studioTesting = yield* Deferred.make<void>()
+      const { ran } = runTests([], {
+        config: {
+          macs: { mac: {}, studio: {} },
+          runs: [{ name: 'unit', scheme: 'Sample', devices: ['mac', 'studio'] }],
+        },
+        request: RunTestsRequest.make({ ...choice(), bail: 1 }),
+        runner: (request, stop) =>
+          Stream.concat(
+            request.name === 'unit · mac'
+              ? Stream.fromEffect(Effect.as(Deferred.await(studioTesting), subtractsFails))
+              : Stream.fromEffect(Effect.as(Deferred.succeed(studioTesting, undefined), adds)),
+            Stream.fromEffect(
+              Effect.map(stop, ending =>
+                RunnerStopped.make({
+                  ...stopped,
+                  ending,
+                  tests: request.name === 'unit · mac' ? [failedSubtracts] : [results[1]],
+                }),
+              ),
+            ),
+          ),
+      })
+
+      const reports = yield* ran
+
+      expect(reports.map(report => [report.name, report.outcome])).toStrictEqual([
+        ['unit · mac', 'failed'],
+        ['unit · studio', 'cancelled'],
+      ])
+    }),
+  )
+
+  it.effect('stops only once as many tests failed as bail says, counting every run', () =>
+    Effect.gen(function* () {
+      const { ran, handed } = runTests([], {
+        config: {
+          macs: { mac: {} },
+          runs: ['unit', 'later', 'last'].map(name => ({
+            name,
+            scheme: 'Sample',
+            devices: ['mac'],
+          })),
+        },
+        request: RunTestsRequest.make({ ...choice(), bail: 2 }),
+        runner: (request, stop) =>
+          Stream.concat(
+            Stream.make(subtractsFails),
+            Stream.fromEffect(
+              Effect.map(
+                request.name === 'unit · mac' ? Effect.succeed('tested' as const) : stop,
+                ending => RunnerStopped.make({ ...stopped, ending, tests: [failedSubtracts] }),
+              ),
+            ),
+          ),
+      })
+
+      yield* ran
+
+      expect(handed.map(request => request.name)).toStrictEqual(['unit · mac', 'later · mac'])
+    }),
+  )
+
+  it.effect(
+    'cancels the run at its first failed test with bail, failed and not interrupted, and starts no later run',
+    () =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([], {
+          config: {
+            macs: { mac: {} },
+            runs: [
+              { name: 'unit', scheme: 'Sample', devices: ['mac'] },
+              { name: 'later', scheme: 'Sample', devices: ['mac'] },
+            ],
+          },
+          request: RunTestsRequest.make({ ...choice(), bail: 1 }),
+          runner: (_, stop) =>
+            Stream.concat(
+              Stream.make(subtractsFails),
+              Stream.fromEffect(
+                Effect.map(stop, ending =>
+                  RunnerStopped.make({
+                    ...stopped,
+                    ending,
+                    tests: [failedSubtracts],
+                  }),
+                ),
+              ),
+            ),
+        })
+
+        const reports = yield* ran
+
+        expect([
+          handed.map(request => request.name),
+          reports.map(report => [report.name, report.ending, report.outcome]),
+        ]).toStrictEqual([['unit · mac'], [['unit · mac', 'cancelled', 'failed']]])
+      }),
+  )
+
   it.effect(
     'tells each attempt as it finishes, then the report of the results the runner gives at its end',
     () =>
@@ -280,6 +394,7 @@ describe(RunTestsUseCase, () => {
             runs: ['core', 'app', 'all'],
             devices: [],
             physical: false,
+            bail: 0,
             passWithNoTests: true,
             updateSnapshots: false,
             filters: [],

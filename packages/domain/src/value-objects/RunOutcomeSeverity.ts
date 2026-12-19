@@ -3,10 +3,11 @@ import type RunOutcome from './RunOutcome'
 
 const rank = {
   passed: 0,
-  noTests: 1,
-  failed: 1,
-  buildFailed: 2,
-  interrupted: 3,
+  cancelled: 1,
+  noTests: 2,
+  failed: 2,
+  buildFailed: 3,
+  interrupted: 4,
 } satisfies Record<RunOutcome, number>
 
 /** Which outcome is worse: of several runs, the worst outcome stands for them all. */

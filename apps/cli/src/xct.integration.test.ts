@@ -156,6 +156,33 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'stops at the first failed test with --bail 1, starts no later run, and exits with 1',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct(
+          '--bail',
+          '1',
+          '--run',
+          'failing-then-slow',
+          '--run',
+          'slow',
+          '--reporter',
+          'verbose',
+        )
+        const lines = stdout.split('\n')
+
+        expect([
+          exitCode,
+          lines.includes('FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()'),
+          lines.filter(line => line.startsWith(' ✓') && line.includes('testTakesTime()')),
+          stdout.includes('|slow · mac|'),
+          stdout.includes('Interrupted'),
+        ]).toStrictEqual([1, true, [], false, false])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'exits with 0 when every test of the run passed',
     () =>
       Effect.gen(function* () {
@@ -400,7 +427,7 @@ describe('xct', () => {
         expect([
           exitCode,
           `${stdout}${stderr}`.includes(
-            'no run "nope"; runs: sample, failing, slow, slow-to-stop, flaky, covered, undercovered',
+            'no run "nope"; runs: sample, failing, failing-then-slow, slow, slow-to-stop, flaky, covered, undercovered',
           ),
         ]).toStrictEqual([78, true])
       }),

@@ -81,6 +81,7 @@ export default function formatRunReport(report: RunReport, directory: string): s
       : []),
     '',
     ...(report.outcome === 'noTests' ? [styleText('yellow', ' No test found')] : []),
+    ...(report.outcome === 'cancelled' ? [styleText('yellow', ' Cancelled by --bail')] : []),
     ...(report.outcome === 'interrupted' ? [styleText('yellow', ' Interrupted')] : []),
     ` ${styleText('dim', 'Tests')}     ${formatCounts(report.tests)}`,
     ...formatSnapshotCounts(report.snapshots),

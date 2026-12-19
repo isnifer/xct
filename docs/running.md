@@ -8,6 +8,7 @@ xct Login Checkout/testPays       # only the tests whose Target/Suite/test() con
 xct --pass-with-no-tests Login    # exit 0 when no test matches
 xct --reporter verbose            # a line per test as it finishes, instead of a line per suite
 xct -u                            # rewrite the snapshots that do not match their reference (swift-snapshot-testing)
+xct --bail 1                      # stop once this many tests failed; no later run starts
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag
@@ -58,10 +59,15 @@ them when it quits.
 The first Ctrl-C stops xcodebuild the way Xcode does, reports what ran and exits with 130; xcodebuild can take up to
 about 30 seconds to cancel its test session. A second Ctrl-C quits at once.
 
+## Bail
+
+`--bail <number>` stops every run once that many tests failed, and no later run starts, as vitest does. A run it stops
+on another device before any of its tests failed is marked `↓` and `Cancelled by --bail`.
+
 ## Exit status
 
 - `0`: every test passed.
-- `1`: a test failed, no test matched the filters, or the command line is wrong.
+- `1`: a test failed (`--bail` included), no test matched the filters, or the command line is wrong.
 - `2`: the build failed.
 - `78`: the configuration is wrong, or this Mac lacks what it names.
 - `130`: interrupted with Ctrl-C.

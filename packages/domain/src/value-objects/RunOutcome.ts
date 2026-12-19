@@ -5,6 +5,7 @@ const RunOutcome = Schema.Literals([
   'failed',
   'buildFailed',
   'noTests',
+  'cancelled',
   'interrupted',
 ]).annotate({ identifier: 'RunOutcome' })
 type RunOutcome = typeof RunOutcome.Type

@@ -14,6 +14,8 @@ export default class RunTestsRequest extends Schema.Class<
   devices: Schema.Array(Schema.String),
   /** Add the physical devices of the runs when no device is named. */
   physical: Schema.Boolean,
+  /** Once this many tests failed, every run stops and no later run starts, as vitest's `--bail`; 0 never stops. */
+  bail: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** A run that finds no tests passes instead of failing. */
   passWithNoTests: Schema.Boolean,
   /** Snapshot tests rewrite the references they no longer match. */

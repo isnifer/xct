@@ -5,11 +5,13 @@ import SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import Destination from '@xct/domain/value-objects/Destination'
 import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import * as Context from 'effect/Context'
+import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
 import * as Path from 'effect/Path'
+import * as Ref from 'effect/Ref'
 import type * as Scope from 'effect/Scope'
 import * as Stream from 'effect/Stream'
 import chooseSteps from '#application/config/chooseSteps'
@@ -78,7 +80,12 @@ export default class RunTestsUseCase extends Context.Service<
       const runOne = Effect.fn('RunTestsUseCase.runOne')(function* (
         request: RunnerRequest,
         slowTestThreshold: Duration.Duration,
-        stop: Effect.Effect<void>,
+        stop: Effect.Effect<'cancelled' | 'interrupted'>,
+        bail: {
+          readonly after: number
+          readonly failed: Ref.Ref<number>
+          readonly done: Deferred.Deferred<void>
+        } | null,
       ) {
         const ended = yield* Stream.runFoldEffect(
           runner.run(request, stop),
@@ -98,7 +105,20 @@ export default class RunTestsUseCase extends Context.Service<
               : Match.valueTags(output, {
                   TestAttempt: attempt => {
                     const { run, events: recorded } = state.recordAttempt(attempt)
-                    return Effect.as(events.publishAll(recorded), run)
+                    return events.publishAll(recorded).pipe(
+                      Effect.andThen(
+                        bail !== null && attempt.status === 'failed'
+                          ? Effect.flatMap(
+                              Ref.updateAndGet(bail.failed, failed => failed + 1),
+                              failed =>
+                                failed >= bail.after
+                                  ? Deferred.succeed(bail.done, undefined)
+                                  : Effect.void,
+                            )
+                          : Effect.void,
+                      ),
+                      Effect.as(run),
+                    )
                   },
                   LiveProgressLost: lost => Effect.as(events.publishAll([lost]), state),
                   RunnerStopped: ({
@@ -206,6 +226,20 @@ export default class RunTestsUseCase extends Context.Service<
             { concurrency: 1 },
           )
           const lanes = [...Map.groupBy(planned, step => step.device.name).values()]
+          const bail =
+            request.bail === 0
+              ? null
+              : {
+                  after: request.bail,
+                  failed: yield* Ref.make(0),
+                  done: yield* Deferred.make<void>(),
+                }
+          const stopping = Effect.raceFirst(
+            Effect.as(stop, 'interrupted' as const),
+            bail === null
+              ? Effect.never
+              : Effect.as(Deferred.await(bail.done), 'cancelled' as const),
+          )
 
           const reports = yield* Effect.gen(function* () {
             const reserved = yield* Effect.forEach(
@@ -227,6 +261,9 @@ export default class RunTestsUseCase extends Context.Service<
                   lane,
                   ({ index, run, device, scheme, runDirectory, container }) =>
                     Effect.gen(function* () {
+                      if (bail !== null && (yield* Deferred.isDone(bail.done))) {
+                        return []
+                      }
                       const needed = device.kind === 'simulator' ? run.workers : 1
                       while (destinations.length < needed) {
                         destinations.push(yield* reserveDestination(device, taken))
@@ -251,12 +288,13 @@ export default class RunTestsUseCase extends Context.Service<
                             run.retry > 0 ? { _tag: 'RetryOnFailure', retries: run.retry } : null,
                         }),
                         Duration.millis(run.slowTestThreshold),
-                        stop,
+                        stopping,
+                        bail,
                       )
-                      return { index, report }
+                      return [{ index, report }]
                     }),
                   { concurrency: 1 },
-                ),
+                ).pipe(Effect.map(ran => ran.flat())),
               { concurrency: 'unbounded' },
             )
           })

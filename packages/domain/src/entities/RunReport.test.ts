@@ -80,6 +80,16 @@ describe(RunReport, () => {
       case: 'its build failed',
     },
     {
+      run: { ending: 'cancelled', tests: [passed, failed], errors: [], passesWithNoTests: false },
+      outcome: 'failed',
+      case: '--bail cancelled it after a test failed',
+    },
+    {
+      run: { ending: 'cancelled', tests: [passed], errors: [], passesWithNoTests: false },
+      outcome: 'cancelled',
+      case: '--bail cancelled it before any test failed',
+    },
+    {
       run: { ending: 'interrupted', tests: [failed], errors: [], passesWithNoTests: false },
       outcome: 'interrupted',
       case: 'it was interrupted after a test failed',
