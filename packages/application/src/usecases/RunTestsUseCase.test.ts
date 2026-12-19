@@ -100,6 +100,7 @@ const stopped = RunnerStopped.make({
   testDuration: Duration.seconds(3),
   tests: results,
   errors: [],
+  snapshots: [],
   log: '/caches/unit-mac/test.log',
 })
 const unitReport = RunReport.make({

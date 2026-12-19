@@ -31,6 +31,7 @@ const report = (device: string, fields: Partial<RunReport>) =>
     testDuration: Duration.seconds(50),
     tests: [],
     errors: [],
+    snapshots: [],
     passesWithNoTests: false,
     iteration: null,
     log: `/caches/ui-${device}/test.log`,
@@ -71,5 +72,21 @@ describe(formatRunsSummary, () => {
         ' Duration  1m 15s',
       ].join('\n'),
     )
+  })
+
+  it('counts the snapshots of every run together', () => {
+    expect(
+      stripVTControlCharacters(
+        formatRunsSummary(
+          [
+            report('iphone', { snapshots: ['written', 'failed'] }),
+            report('ipad', { snapshots: ['written'] }),
+          ],
+          Duration.seconds(75),
+        ),
+      )
+        .split('\n')
+        .filter(line => line.startsWith(' Snapshots')),
+    ).toStrictEqual([' Snapshots 1 failed | 2 written'])
   })
 })

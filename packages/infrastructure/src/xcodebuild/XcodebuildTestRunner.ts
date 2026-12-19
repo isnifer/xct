@@ -23,6 +23,7 @@ import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
 import listTestIdentifiers from '#infrastructure/xcodebuild/listTestIdentifiers'
 import projectArtifactsFolder from '#infrastructure/xcodebuild/projectArtifactsFolder'
+import readSnapshotChange from '#infrastructure/xcodebuild/readSnapshotChange'
 import settleRecordedSnapshot from '#infrastructure/xcodebuild/settleRecordedSnapshot'
 import splitIntoShards from '#infrastructure/xcodebuild/splitIntoShards'
 import startXcodebuild from '#infrastructure/xcodebuild/startXcodebuild'
@@ -157,6 +158,7 @@ const XcodebuildTestRunner = Layer.effect(
                   buildDuration,
                   testDuration: Duration.zero,
                   tests: [],
+                  snapshots: [],
                   errors: [],
                   log: buildLog,
                 }),
@@ -186,6 +188,7 @@ const XcodebuildTestRunner = Layer.effect(
                   buildDuration,
                   testDuration: Duration.zero,
                   tests: [],
+                  snapshots: [],
                   errors:
                     logErrors.length > 0
                       ? [...bundleErrors.filter(issue => !isExitCodeOnly(issue)), ...logErrors]
@@ -250,6 +253,7 @@ const XcodebuildTestRunner = Layer.effect(
                   buildDuration,
                   testDuration: Duration.zero,
                   tests: [],
+                  snapshots: [],
                   errors: listing.errors,
                   log: listing.log,
                 }),
@@ -429,6 +433,9 @@ const XcodebuildTestRunner = Layer.effect(
                 buildDuration,
                 testDuration: ended.map(({ duration }) => duration).reduce(Duration.max),
                 tests: tests.map(settleRecordedSnapshot),
+                snapshots: tests.flatMap(test =>
+                  test.issues.flatMap(issue => readSnapshotChange(issue.message) ?? []),
+                ),
                 errors: [...exportError, ...exitErrors.flat()],
                 log: testLog,
               })

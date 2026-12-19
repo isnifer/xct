@@ -33,6 +33,7 @@ const report = {
   buildDuration: Duration.seconds(20),
   testDuration: Duration.seconds(3),
   iteration: null,
+  snapshots: [],
   log: '/work/test.log',
 }
 

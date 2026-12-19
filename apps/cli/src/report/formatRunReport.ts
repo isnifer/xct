@@ -4,6 +4,7 @@ import type Issue from '@xct/domain/value-objects/Issue'
 import * as Duration from 'effect/Duration'
 import formatCounts from './formatCounts'
 import formatDuration from './formatDuration'
+import formatSnapshotCounts from './formatSnapshotCounts'
 import markOf from './markOf'
 
 /**
@@ -70,6 +71,7 @@ export default function formatRunReport(report: RunReport, directory: string): s
     ...(report.outcome === 'noTests' ? [styleText('yellow', ' No test found')] : []),
     ...(report.outcome === 'interrupted' ? [styleText('yellow', ' Interrupted')] : []),
     ` ${styleText('dim', 'Tests')}     ${formatCounts(report.tests)}`,
+    ...formatSnapshotCounts(report.snapshots),
     ` ${styleText('dim', 'Duration')}  ${formatDuration(Duration.sum(report.buildDuration, report.testDuration))} ${styleText(
       'dim',
       `(build ${formatDuration(report.buildDuration)}, tests ${formatDuration(report.testDuration)})`,

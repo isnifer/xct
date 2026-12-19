@@ -74,6 +74,7 @@ describe(Run, () => {
       testDuration: Duration.seconds(3),
       tests: [failed],
       errors: [],
+      snapshots: [],
       log: '/work/test.log',
     } as const
 

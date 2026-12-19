@@ -13,6 +13,7 @@ import * as TestClock from 'effect/testing/TestClock'
 
 const SAMPLE = `${import.meta.dirname}/../../../Fixtures/Sample`
 const APP = `${import.meta.dirname}/../../../Fixtures/App`
+const SNAPSHOTS = `${import.meta.dirname}/../../../Fixtures/Snapshots`
 const BUILD_AND_TEST_TIMEOUT = 600_000
 const isOff = Bun.env.XCT_INTEGRATION === undefined
 
@@ -188,6 +189,35 @@ describe('xct', () => {
           [1, [expect.stringContaining('snapshots record')]],
         ])
       }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'counts the snapshots swift-snapshot-testing wrote, found wrong and rewrote',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const references = `${SNAPSHOTS}/Tests/SnapshotsTests/__Snapshots__`
+        yield* fileSystem.remove(references, { recursive: true, force: true })
+        const written = yield* xctIn(SNAPSHOTS)
+        yield* fileSystem.writeFileString(
+          `${references}/GreetingTests/testGreets.1.txt`,
+          'Hello, someone else',
+        )
+        const wrong = yield* xctIn(SNAPSHOTS)
+        const rewritten = yield* xctIn(SNAPSHOTS, '-u')
+
+        expect(
+          [written, wrong, rewritten].map(({ stdout, exitCode }) => [
+            exitCode,
+            stdout.split('\n').filter(line => line.startsWith(' Snapshots')),
+          ]),
+        ).toStrictEqual([
+          [0, [' Snapshots 1 written']],
+          [1, [' Snapshots 1 failed']],
+          [0, [' Snapshots 1 updated']],
+        ])
+      }).pipe(Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
 

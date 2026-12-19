@@ -20,6 +20,7 @@ const run = {
   testDuration: Duration.millis(850),
   tests: [],
   errors: [],
+  snapshots: [],
   passesWithNoTests: false,
   iteration: null,
 } as const

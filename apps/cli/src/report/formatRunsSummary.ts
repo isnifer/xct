@@ -3,6 +3,7 @@ import type RunReport from '@xct/domain/entities/RunReport'
 import * as Duration from 'effect/Duration'
 import formatCounts from './formatCounts'
 import formatDuration from './formatDuration'
+import formatSnapshotCounts from './formatSnapshotCounts'
 import markOf from './markOf'
 
 /**
@@ -28,6 +29,7 @@ export default function formatRunsSummary(
       ? [styleText('yellow', ' Interrupted')]
       : []),
     ` ${styleText('dim', 'Tests')}     ${formatCounts(reports.flatMap(report => report.tests))}`,
+    ...formatSnapshotCounts(reports.flatMap(report => report.snapshots)),
     ` ${styleText('dim', 'Duration')}  ${formatDuration(took)}`,
   ].join('\n')
 }

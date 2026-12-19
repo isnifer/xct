@@ -39,6 +39,7 @@ describe(formatSuites, () => {
               test('ArithmeticTests/testKnownBug()', 'expectedFailure', 4),
             ],
             errors: [],
+            snapshots: [],
             passesWithNoTests: false,
             iteration: null,
             log: '/caches/sample-mac/test.log',
