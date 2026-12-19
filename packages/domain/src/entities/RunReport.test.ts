@@ -148,6 +148,14 @@ describe(RunReport, () => {
       run: { ending: 'buildFailed', tests: [passed], errors: [issue] },
       refusal: 'a run whose build failed ran no tests',
     },
+    {
+      run: { ending: 'tested', tests: [], errors: [], log: null },
+      refusal: 'only a run cancelled before it started has no log',
+    },
+    {
+      run: { ending: 'cancelled', tests: [passed], errors: [], log: null },
+      refusal: 'only a run cancelled before it started has no log',
+    },
   ] as const)(
     'refuses $run.ending with $run.tests.length tests and $run.errors.length errors: $refusal',
     ({ run, refusal }) =>

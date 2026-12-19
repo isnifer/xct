@@ -333,7 +333,7 @@ describe(RunTestsUseCase, () => {
   )
 
   it.effect(
-    'cancels the run at its first failed test with bail, failed and not interrupted, and starts no later run',
+    'cancels the run at its first failed test with bail, failed and not interrupted, and reports the later run it kept from starting as cancelled',
     () =>
       Effect.gen(function* () {
         const { ran, handed } = runTests([], {
@@ -364,8 +364,14 @@ describe(RunTestsUseCase, () => {
 
         expect([
           handed.map(request => request.name),
-          reports.map(report => [report.name, report.ending, report.outcome]),
-        ]).toStrictEqual([['unit · mac'], [['unit · mac', 'cancelled', 'failed']]])
+          reports.map(report => [report.name, report.ending, report.outcome, report.log]),
+        ]).toStrictEqual([
+          ['unit · mac'],
+          [
+            ['unit · mac', 'cancelled', 'failed', stopped.log],
+            ['later · mac', 'cancelled', 'cancelled', null],
+          ],
+        ])
       }),
   )
 

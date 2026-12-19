@@ -90,18 +90,31 @@ export default class RunTestsUseCase extends Context.Service<
         const failuresToFail =
           request.rerun?._tag === 'RetryOnFailure' ? request.rerun.retries + 1 : 1
         const failures = new Map<string, number>()
+        const started = Run.make({
+          name: request.name,
+          scheme: request.scheme,
+          destination: request.destinations[0].label,
+          slowTestThreshold,
+          passesWithNoTests: request.passesWithNoTests,
+          iteration: request.iteration,
+          attempts: [],
+        })
+        if (bail !== null && (yield* Deferred.isDone(bail.done))) {
+          const { report, events: recorded } = started.finish({
+            ending: 'cancelled',
+            buildDuration: Duration.zero,
+            testDuration: Duration.zero,
+            tests: [],
+            errors: [],
+            snapshots: [],
+            log: null,
+          })
+          yield* events.publishAll(recorded)
+          return report
+        }
         const ended = yield* Stream.runFoldEffect(
           runner.run(request, stop),
-          (): Run | RunReport =>
-            Run.make({
-              name: request.name,
-              scheme: request.scheme,
-              destination: request.destinations[0].label,
-              slowTestThreshold,
-              passesWithNoTests: request.passesWithNoTests,
-              iteration: request.iteration,
-              attempts: [],
-            }),
+          (): Run | RunReport => started,
           (state, output) =>
             state instanceof RunReport
               ? Effect.die(`the test runner went on after it stopped: ${output._tag}`)
@@ -270,10 +283,11 @@ export default class RunTestsUseCase extends Context.Service<
                   lane,
                   ({ index, run, device, scheme, runDirectory, container }) =>
                     Effect.gen(function* () {
-                      if (bail !== null && (yield* Deferred.isDone(bail.done))) {
-                        return []
-                      }
-                      const needed = device.kind === 'simulator' ? run.workers : 1
+                      const needed =
+                        device.kind === 'simulator'
+                        && !(bail !== null && (yield* Deferred.isDone(bail.done)))
+                          ? run.workers
+                          : 1
                       while (destinations.length < needed) {
                         destinations.push(yield* reserveDestination(device, taken))
                       }
@@ -300,10 +314,10 @@ export default class RunTestsUseCase extends Context.Service<
                         stopping,
                         bail,
                       )
-                      return [{ index, report }]
+                      return { index, report }
                     }),
                   { concurrency: 1 },
-                ).pipe(Effect.map(ran => ran.flat())),
+                ),
               { concurrency: 'unbounded' },
             )
           })

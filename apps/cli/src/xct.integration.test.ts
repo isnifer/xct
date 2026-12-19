@@ -156,7 +156,7 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
-    'stops at the first failed test with --bail 1, skips the test it stops, starts no later run, and exits with 1',
+    'stops at the first failed test with --bail 1, skips the test it stops, reports the later run it kept from starting as cancelled, and exits with 1',
     () =>
       Effect.gen(function* () {
         const { stdout, exitCode } = yield* xct(
@@ -178,12 +178,14 @@ describe('xct', () => {
             .filter(line => line.includes('testTakesTime()'))
             .map(line => line.slice(0, line.indexOf('testTakesTime()'))),
           stdout.includes('|slow · mac|'),
+          lines.slice(lines.indexOf('↓ slow · mac · Sample · macOS')).slice(0, 3),
           stdout.includes('Interrupted'),
         ]).toStrictEqual([
           1,
           true,
           [' ↓ |failing-then-slow · mac| SampleTests/ArithmeticTests/'],
           false,
+          ['↓ slow · mac · Sample · macOS', '', ' Cancelled by --bail'],
           false,
         ])
       }),

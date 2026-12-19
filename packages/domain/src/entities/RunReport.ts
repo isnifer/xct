@@ -26,8 +26,8 @@ export default class RunReport extends Schema.Class<RunReport, Brand.Brand<'RunR
     /** What happened to each snapshot the tests compared. */
     snapshots: Schema.Array(Snapshot),
     passesWithNoTests: Schema.Boolean,
-    /** The log of xcodebuild, which says what the results do not. */
-    log: Schema.NonEmptyString,
+    /** The log of xcodebuild, which says what the results do not; none for a run `--bail` cancelled before it started. */
+    log: Schema.NullOr(Schema.NonEmptyString),
     iteration: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   }).check(
     Schema.makeFilter(report => {
@@ -36,6 +36,12 @@ export default class RunReport extends Schema.Class<RunReport, Brand.Brand<'RunR
       }
       if (report.ending === 'buildFailed' && report.tests.length > 0) {
         return 'a run whose build failed ran no tests'
+      }
+      if (
+        report.log === null
+        && (report.ending !== 'cancelled' || report.tests.length > 0 || report.errors.length > 0)
+      ) {
+        return 'only a run cancelled before it started has no log'
       }
       return undefined
     }),

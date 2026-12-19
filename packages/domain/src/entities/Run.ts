@@ -46,7 +46,7 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
     readonly tests: ReadonlyArray<TestResult>
     readonly errors: ReadonlyArray<Issue>
     readonly snapshots: ReadonlyArray<Snapshot>
-    readonly log: string
+    readonly log: string | null
   }): { readonly report: RunReport; readonly events: ReadonlyArray<RunFinished> } {
     const report = RunReport.make({
       name: this.name,
