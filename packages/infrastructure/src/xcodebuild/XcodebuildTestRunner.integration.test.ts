@@ -7,6 +7,7 @@ import Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
 import SourceLocation from '@xct/domain/value-objects/SourceLocation'
 import TestAttempt from '@xct/domain/value-objects/TestAttempt'
+import * as ConfigProvider from 'effect/ConfigProvider'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
@@ -40,6 +41,7 @@ const runFixture = (
     filters = [],
     workers = 1,
     updateSnapshots = false,
+    ci = null,
   }: {
     testEnvironment?: Record<string, string>
     rerun?: RunnerRequest['rerun']
@@ -52,6 +54,7 @@ const runFixture = (
     filters?: ReadonlyArray<string>
     workers?: number
     updateSnapshots?: boolean
+    ci?: string | null
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -77,6 +80,9 @@ const runFixture = (
               Layer.succeed(XcodebuildArtifacts, { directory: caches }),
               ProcessLocks.layer(caches),
             ),
+          ),
+          Layer.provide(
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: ci === null ? {} : { CI: ci } })),
           ),
         ),
       ),
@@ -467,6 +473,60 @@ layer(BunServices.layer, { excludeTestServices: true })(
             stopped.tests.map(test => [test.id.toString(), test.status]),
             stopped.errors,
           ]).toStrictEqual([[['SnapshotsTests/GreetingTests/testGreets()', 'passed']], []])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'tells swift-snapshot-testing to record nothing on CI, as vitest does',
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem
+          const references = `${FIXTURES}/Snapshots/Tests/SnapshotsTests/__Snapshots__`
+          yield* fileSystem.remove(references, { recursive: true, force: true })
+
+          const { stopped } = yield* runFixture('Snapshots', 'Snapshots-Package', { ci: 'true' })
+
+          expect([
+            stopped.tests.map(test => test.status),
+            yield* fileSystem.exists(`${references}/GreetingTests/testGreets.1.txt`),
+          ]).toStrictEqual([['failed'], false])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'lets swift-snapshot-testing record a missing snapshot when CI is empty, false or 0',
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem
+          const references = `${FIXTURES}/Snapshots/Tests/SnapshotsTests/__Snapshots__`
+          const statuses = yield* Effect.forEach(['', 'false', '0'], ci =>
+            Effect.gen(function* () {
+              yield* fileSystem.remove(references, { recursive: true, force: true })
+              const { stopped } = yield* runFixture('Snapshots', 'Snapshots-Package', { ci })
+              return stopped.tests.map(test => test.status)
+            }),
+          )
+
+          expect(statuses).toStrictEqual([['passed'], ['passed'], ['passed']])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'rewrites the snapshots that no longer match on CI too when asked to update snapshots',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', {
+            updateSnapshots: true,
+            ci: 'true',
+            xcodebuildArgs: ['-only-testing:SampleTests/ArithmeticTests/testFailsOnPurpose()'],
+          })
+
+          expect(
+            stopped.tests.flatMap(test => test.issues.map(issue => issue.message)),
+          ).toStrictEqual([expect.stringContaining('snapshots record')])
         }),
       BUILD_AND_TEST_TIMEOUT,
     )

@@ -20,6 +20,14 @@ suite come its failed tests, and under a passing one its slow tests, those over 
 every failure with its message, the line it failed on and what Xcode attached to it; the log of the run; and the counts
 of all runs: passed, failed, flaky, skipped and the duration split into build and tests.
 
+## Snapshots
+
+xct tells swift-snapshot-testing what to record through `SNAPSHOT_TESTING_RECORD`, over the value a run's
+`testEnvironment` gives: `failed` with `-u`, which rewrites the references that do not match and writes the missing
+ones; `never` on CI (`CI` set to anything but empty, `false` or `0`), as vitest writes no snapshots there. Otherwise the
+library writes only the missing references. A test whose only failures are snapshots the library recorded counts as
+passed.
+
 ## Several devices at once
 
 Devices test at once, each in its own lane, and a lane makes its device's runs in the order of the configuration. The

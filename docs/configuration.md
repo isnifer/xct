@@ -78,7 +78,8 @@ A run builds one scheme and tests it on each of its `devices`:
 - `devices`: names from `macs`, `simulators` and `physicalDevices`.
 - `xcodebuildArgs`: more xcodebuild arguments, such as build settings. xct passes `-collect-test-diagnostics never`,
   since the sysdiagnose xcodebuild takes on a failure holds the run up to 10 minutes; `on-failure` here brings it back.
-- `testEnvironment`: variables the tests read from their environment, e.g. `{ SNAPSHOT_TESTING_RECORD: 'all' }`.
+- `testEnvironment`: variables the tests read from their environment, e.g. `{ SNAPSHOT_TESTING_RECORD: 'all' }`;
+  `-u` and CI set `SNAPSHOT_TESTING_RECORD` over it (see [Snapshots](running.md#snapshots)).
 - `workers`: copies of each simulator that test at once, as vitest's `maxWorkers`; default 1. xct splits the suites
   between them, a suite never split, by the durations of the last run (the longest suite first, each to the copy with
   the least time so far), and merges their results into one report. Each copy gets the device's settings. On a Mac or a

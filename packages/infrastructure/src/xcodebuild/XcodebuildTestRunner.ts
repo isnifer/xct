@@ -2,6 +2,7 @@ import TestRunner from '@xct/application/ports/TestRunner'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
 import type Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
+import * as Config from 'effect/Config'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
@@ -9,6 +10,7 @@ import * as Fiber from 'effect/Fiber'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
+import * as Option from 'effect/Option'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
@@ -36,7 +38,7 @@ import XcresultSchemaVersion from '#infrastructure/xcresult/XcresultSchemaVersio
 const isExitCodeOnly = (issue: Issue) =>
   issue.message.startsWith('xcodebuild encountered an error (')
 
-/** The variable swift-snapshot-testing reads its record mode from; `failed` rewrites the references that do not match. */
+/** The variable swift-snapshot-testing reads its record mode from: `failed` rewrites the references that do not match, `never` records nothing. */
 const SNAPSHOT_RECORD_MODE = 'SNAPSHOT_TESTING_RECORD'
 const decodeBuildErrors = Schema.decodeEffect(Schema.fromJsonString(BuildErrors))
 const decodeSchemaVersion = Schema.decodeEffect(XcresultSchemaVersion)
@@ -65,6 +67,10 @@ const XcodebuildTestRunner = Layer.effect(
     const schemaVersion = yield* spawner
       .string(ChildProcess.make('xcrun', ['xcresulttool', 'help', 'get', 'test-results', 'tests']))
       .pipe(Effect.flatMap(decodeSchemaVersion), Effect.map(SemVer.format), Effect.orDie)
+    const onCi = Option.exists(
+      yield* Config.option(Config.String('CI')).pipe(Effect.orDie),
+      ci => ci !== 'false' && ci !== '0',
+    )
     const buildTurn = yield* Semaphore.make(1)
     const buildFoldersInUse = new Set<string>()
 
@@ -295,9 +301,13 @@ const XcodebuildTestRunner = Layer.effect(
                     ],
                     directory: request.directory,
                     log,
-                    testEnvironment: request.updateSnapshots
-                      ? { ...request.testEnvironment, [SNAPSHOT_RECORD_MODE]: 'failed' }
-                      : request.testEnvironment,
+                    testEnvironment:
+                      request.updateSnapshots || onCi
+                        ? {
+                            ...request.testEnvironment,
+                            [SNAPSHOT_RECORD_MODE]: request.updateSnapshots ? 'failed' : 'never',
+                          }
+                        : request.testEnvironment,
                   })
                   const interrupting = yield* Deferred.await(stopRequested).pipe(
                     Effect.andThen(xcodebuild.interrupt),
