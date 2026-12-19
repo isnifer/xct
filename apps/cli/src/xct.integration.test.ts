@@ -443,6 +443,31 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    "fails a test that passes only on a retry with --retry 0, as --retry overrides the run's retry",
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--retry', '0', '--run', 'flaky')
+
+        expect([
+          exitCode,
+          stdout.split('\n').includes('FAIL SampleTests/FlakyTests/testPassesOnRetry()'),
+        ]).toStrictEqual([1, true])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)('refuses a negative --retry and exits with 1', () =>
+    Effect.gen(function* () {
+      const { stdout, stderr, exitCode } = yield* xct('--retry', '-1', '--run', 'flaky')
+
+      expect([
+        exitCode,
+        `${stdout}${stderr}`.includes('Invalid value for flag --retry: "-1"'),
+      ]).toStrictEqual([1, true])
+    }),
+  )
+
+  it.effect.skipIf(isOff)(
     'refuses a run the configuration does not have, naming the runs it has, and exits with 78',
     () =>
       Effect.gen(function* () {

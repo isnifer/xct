@@ -16,6 +16,8 @@ export default class RunTestsRequest extends Schema.Class<
   physical: Schema.Boolean,
   /** Once this many tests failed, every run stops and no later run starts, as vitest's `--bail`; 0 never stops. */
   bail: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Attempts after a failure for every run, as vitest's `--retry`, instead of each run's `retry`; null keeps each run's. */
+  retry: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   /** A run that finds no tests passes instead of failing. */
   passWithNoTests: Schema.Boolean,
   /** Snapshot tests rewrite the references they no longer match. */

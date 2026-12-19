@@ -49,6 +49,7 @@ const choice = (runs: ReadonlyArray<string> = []) =>
     devices: [],
     physical: false,
     bail: 0,
+    retry: null,
     passWithNoTests: false,
     updateSnapshots: false,
     filters: [],
@@ -375,6 +376,28 @@ describe(RunTestsUseCase, () => {
       }),
   )
 
+  it.effect.each([
+    { configured: 0, retry: 2, rerun: { _tag: 'RetryOnFailure', retries: 2 } },
+    { configured: 1, retry: 0, rerun: null },
+    { configured: 1, retry: null, rerun: { _tag: 'RetryOnFailure', retries: 1 } },
+  ] as const)(
+    "retries a failed test as many times as --retry says instead of the run's retry: $retry over $configured",
+    ({ configured, retry, rerun }) =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([stopped], {
+          config: {
+            macs: { mac: {} },
+            runs: [{ name: 'unit', scheme: 'Sample', devices: ['mac'], retry: configured }],
+          },
+          request: RunTestsRequest.make({ ...choice(), retry }),
+        })
+
+        yield* ran
+
+        expect(handed.map(request => request.rerun)).toStrictEqual([rerun])
+      }),
+  )
+
   it.effect(
     'tells each attempt as it finishes, then the report of the results the runner gives at its end',
     () =>
@@ -460,6 +483,7 @@ describe(RunTestsUseCase, () => {
             devices: [],
             physical: false,
             bail: 0,
+            retry: null,
             passWithNoTests: true,
             updateSnapshots: false,
             filters: [],

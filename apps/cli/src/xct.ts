@@ -41,6 +41,7 @@ import * as Fiber from 'effect/Fiber'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
+import * as Option from 'effect/Option'
 import * as Order from 'effect/Order'
 import * as Path from 'effect/Path'
 import * as ChildProcess from 'effect/process/ChildProcess'
@@ -270,6 +271,7 @@ const watch = Command.make(
       devices,
       physical,
       bail: 0,
+      retry: null,
       passWithNoTests,
       updateSnapshots: false,
       filters,
@@ -481,6 +483,14 @@ const xct = Command.make(
       Flag.withSchema(RunTestsRequest.fields.bail),
       Flag.withDefault(0),
     ),
+    retry: Flag.Int('retry').pipe(
+      Flag.withDescription(
+        "Run a failed test again up to this many times; one that passes is flaky. Overrides the run's retry.",
+      ),
+      Flag.optional,
+      Flag.map(Option.getOrNull),
+      Flag.withSchema(RunTestsRequest.fields.retry),
+    ),
     update: Flag.Boolean('update').pipe(
       Flag.withAlias('u'),
       Flag.withDescription(
@@ -497,6 +507,7 @@ const xct = Command.make(
     reporter,
     passWithNoTests,
     bail,
+    retry,
     update,
   }) {
     const path = yield* Path.Path
@@ -508,6 +519,7 @@ const xct = Command.make(
           devices,
           physical,
           bail,
+          retry,
           passWithNoTests,
           updateSnapshots: update,
           filters,

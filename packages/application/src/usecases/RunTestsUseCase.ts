@@ -292,6 +292,7 @@ export default class RunTestsUseCase extends Context.Service<
                         destinations.push(yield* reserveDestination(device, taken))
                       }
                       const [own, ...workers] = destinations
+                      const retries = request.retry ?? run.retry
                       const report = yield* runOne(
                         RunnerRequest.make({
                           name: `${run.name} · ${device.name}`,
@@ -307,8 +308,7 @@ export default class RunTestsUseCase extends Context.Service<
                           iteration: null,
                           xcodebuildArgs: [...run.xcodebuildArgs, ...request.xcodebuildArgs],
                           testEnvironment: run.testEnvironment,
-                          rerun:
-                            run.retry > 0 ? { _tag: 'RetryOnFailure', retries: run.retry } : null,
+                          rerun: retries > 0 ? { _tag: 'RetryOnFailure', retries } : null,
                         }),
                         Duration.millis(run.slowTestThreshold),
                         stopping,

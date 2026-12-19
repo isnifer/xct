@@ -9,6 +9,7 @@ xct --pass-with-no-tests Login    # exit 0 when no test matches
 xct --reporter verbose            # a line per test as it finishes, instead of a line per suite
 xct -u                            # rewrite the snapshots that do not match their reference (swift-snapshot-testing)
 xct --bail 1                      # stop once this many tests failed; no later run starts
+xct --retry 2                     # run a failed test again up to 2 times, instead of each run's retry
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag
