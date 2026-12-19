@@ -16,8 +16,12 @@ const failedWith = (...messages: ReadonlyArray<string>) =>
   })
 
 describe(skipTestKilledByStop, () => {
-  it('skips a test whose only failure is the SIGINT a stop sent', () => {
-    expect(skipTestKilledByStop(failedWith('Test crashed with signal int.'))).toMatchObject({
+  it.each([
+    'Test crashed with signal int.',
+    'Test crashed with signal kill.',
+    'Testing was canceled',
+  ])('skips a test whose only failure is the stop: %s', stopped => {
+    expect(skipTestKilledByStop(failedWith(stopped))).toMatchObject({
       status: 'skipped',
       issues: [],
     })
