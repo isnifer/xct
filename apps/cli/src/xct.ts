@@ -32,7 +32,7 @@ import SimctlSimulatorScreens from '@xct/infrastructure/simulators/SimctlSimulat
 import XcodebuildArtifacts from '@xct/infrastructure/xcodebuild/XcodebuildArtifacts'
 import XcodebuildSchemeCatalog from '@xct/infrastructure/xcodebuild/XcodebuildSchemeCatalog'
 import XcodebuildTestRunner from '@xct/infrastructure/xcodebuild/XcodebuildTestRunner'
-import { Argument, Command, Flag } from 'effect/cli'
+import { Argument, CliError, Command, Flag } from 'effect/cli'
 import * as Clock from 'effect/Clock'
 import * as Console from 'effect/Console'
 import * as Duration from 'effect/Duration'
@@ -272,6 +272,7 @@ const watch = Command.make(
       physical,
       bail: 0,
       retry: null,
+      repeat: null,
       passWithNoTests,
       updateSnapshots: false,
       filters,
@@ -491,6 +492,14 @@ const xct = Command.make(
       Flag.map(Option.getOrNull),
       Flag.withSchema(RunTestsRequest.fields.retry),
     ),
+    repeat: Flag.Int('repeat').pipe(
+      Flag.withDescription(
+        "Run each test up to this many times, stopping it at its first failure, to find flaky tests. Overrides the run's retry.",
+      ),
+      Flag.optional,
+      Flag.map(Option.getOrNull),
+      Flag.withSchema(RunTestsRequest.fields.repeat),
+    ),
     update: Flag.Boolean('update').pipe(
       Flag.withAlias('u'),
       Flag.withDescription(
@@ -508,6 +517,7 @@ const xct = Command.make(
     passWithNoTests,
     bail,
     retry,
+    repeat,
     update,
   }) {
     const path = yield* Path.Path
@@ -520,6 +530,7 @@ const xct = Command.make(
           physical,
           bail,
           retry,
+          repeat,
           passWithNoTests,
           updateSnapshots: update,
           filters,
@@ -537,6 +548,13 @@ const xct = Command.make(
 ).pipe(
   Command.withDescription(
     'Run XCTest and Swift Testing tests of Apple platform projects, like vitest.',
+  ),
+  Command.validate(({ retry, repeat }) =>
+    retry !== null && repeat !== null
+      ? Effect.fail(
+          new CliError.ValidationError({ message: '--retry and --repeat cannot go together' }),
+        )
+      : Effect.void,
   ),
   Command.withSubcommands([watch, sim]),
 )

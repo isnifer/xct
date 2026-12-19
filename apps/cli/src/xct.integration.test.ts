@@ -456,6 +456,53 @@ describe('xct', () => {
     BUILD_AND_TEST_TIMEOUT,
   )
 
+  it.effect.skipIf(isOff)(
+    "stops a test at its first failure with --repeat, as --repeat overrides the run's retry",
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--repeat', '3', '--run', 'flaky')
+
+        expect([
+          exitCode,
+          stdout.split('\n').includes('FAIL SampleTests/FlakyTests/testPassesOnRetry()'),
+        ]).toStrictEqual([1, true])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'counts each test once with --repeat, however many times it ran',
+    () =>
+      Effect.gen(function* () {
+        const countsOf = (stdout: string) =>
+          stdout.split('\n').find(line => line.startsWith(' Tests'))
+        const once = yield* xct('--run', 'sample')
+        const repeated = yield* xct('--repeat', '3', '--run', 'sample')
+
+        expect([repeated.exitCode, countsOf(repeated.stdout)]).toStrictEqual([
+          0,
+          countsOf(once.stdout),
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'refuses --repeat under 2, and --repeat with --retry, and exits with 1',
+    () =>
+      Effect.gen(function* () {
+        const once = yield* xct('--repeat', '1', '--run', 'sample')
+        const both = yield* xct('--repeat', '2', '--retry', '1', '--run', 'sample')
+
+        expect([
+          once.exitCode,
+          `${once.stdout}${once.stderr}`.includes('Invalid value for flag --repeat: "1"'),
+          both.exitCode,
+          `${both.stdout}${both.stderr}`.includes('--retry and --repeat cannot go together'),
+        ]).toStrictEqual([1, true, 1, true])
+      }),
+  )
+
   it.effect.skipIf(isOff)('refuses a negative --retry and exits with 1', () =>
     Effect.gen(function* () {
       const { stdout, stderr, exitCode } = yield* xct('--retry', '-1', '--run', 'flaky')

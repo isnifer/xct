@@ -50,6 +50,7 @@ const choice = (runs: ReadonlyArray<string> = []) =>
     physical: false,
     bail: 0,
     retry: null,
+    repeat: null,
     passWithNoTests: false,
     updateSnapshots: false,
     filters: [],
@@ -399,6 +400,26 @@ describe(RunTestsUseCase, () => {
   )
 
   it.effect(
+    "repeats each test until it fails as many times as --repeat says, instead of the run's retry",
+    () =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([stopped], {
+          config: {
+            macs: { mac: {} },
+            runs: [{ name: 'unit', scheme: 'Sample', devices: ['mac'], retry: 1 }],
+          },
+          request: RunTestsRequest.make({ ...choice(), repeat: 3 }),
+        })
+
+        yield* ran
+
+        expect(handed.map(request => request.rerun)).toStrictEqual([
+          { _tag: 'RepeatUntilFailure', runs: 3 },
+        ])
+      }),
+  )
+
+  it.effect(
     'tells each attempt as it finishes, then the report of the results the runner gives at its end',
     () =>
       Effect.gen(function* () {
@@ -484,6 +505,7 @@ describe(RunTestsUseCase, () => {
             physical: false,
             bail: 0,
             retry: null,
+            repeat: null,
             passWithNoTests: true,
             updateSnapshots: false,
             filters: [],

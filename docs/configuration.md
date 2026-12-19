@@ -85,7 +85,7 @@ A run builds one scheme and tests it on each of its `devices`:
   the least time so far), and merges their results into one report. Each copy gets the device's settings. On a Mac or a
   physical device the tests run in one process.
 - `retry`: attempts after a failure, as vitest's `retry`; a test that passes on one is reported flaky. `xct --retry N`
-  overrides it for every run.
+  overrides it for every run, and `xct --repeat N` replaces it with repeating each test until it fails.
 - `slowTestThreshold`: milliseconds after which a passing test shows as slow, under its suite; default 300, as in
   vitest. UI tests want more.
 
