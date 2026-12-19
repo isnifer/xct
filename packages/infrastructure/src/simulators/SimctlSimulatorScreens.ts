@@ -12,7 +12,7 @@ import chooseSimulator from '#infrastructure/simulators/chooseSimulator'
 import loadSimulatorCatalog from '#infrastructure/simulators/loadSimulatorCatalog'
 
 /** simctl can hang on the screen of a simulator that is still booting. */
-const SCREENSHOT_TIMEOUT = Duration.seconds(5)
+const SCREENSHOT_TIMEOUT = Duration.seconds(30)
 
 /** Screens taken with `simctl io screenshot`, of the simulators other xct processes lock, as `SimctlSimulatorPool` does. */
 const SimctlSimulatorScreens = Layer.effect(
