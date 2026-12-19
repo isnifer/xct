@@ -6,6 +6,11 @@ export default defineConfig({
     { name: 'sample', devices: ['mac'] },
     { name: 'failing', devices: ['mac'], testEnvironment: { SAMPLE_FAIL: '1' } },
     { name: 'slow', devices: ['mac'], testEnvironment: { SAMPLE_SLOW: '8' } },
+    {
+      name: 'slow-to-stop',
+      devices: ['mac'],
+      testEnvironment: { SAMPLE_SLOW: '60', SAMPLE_IGNORES_CTRL_C: '1' },
+    },
     { name: 'flaky', devices: ['mac'], testEnvironment: { SAMPLE_FLAKY: '1' } },
     { name: 'covered', devices: ['mac'], coverage: { enabled: true, lines: 100 } },
     {

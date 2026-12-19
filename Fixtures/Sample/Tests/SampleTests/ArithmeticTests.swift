@@ -9,6 +9,7 @@ final class ArithmeticTests: XCTestCase {
   }
   func testSkips() throws { throw XCTSkip("not on this machine") }
   func testTakesTime() {
+    if ProcessInfo.processInfo.environment["SAMPLE_IGNORES_CTRL_C"] != nil { signal(SIGINT, SIG_IGN) }
     if let seconds = ProcessInfo.processInfo.environment["SAMPLE_SLOW"].flatMap(UInt32.init) { sleep(seconds) }
   }
 }

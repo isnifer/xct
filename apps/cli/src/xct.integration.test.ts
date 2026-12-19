@@ -40,13 +40,13 @@ const xct = (...args: ReadonlyArray<string>) => xctIn(SAMPLE, ...args)
 /** A person presses Ctrl-C again a moment after xct says it is stopping, not at once. */
 const SECOND_PRESS_DELAY = Duration.seconds(1)
 
-const pressCtrlCAfterTheFirstTest = (times: number) =>
+const pressCtrlCAfterTheFirstTest = (run: string, times: number) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const handle = yield* spawner.spawn(
       ChildProcess.make(
         `${import.meta.dirname}/../dist/xct`,
-        ['--run', 'slow', '--reporter', 'verbose'],
+        ['--run', run, '--reporter', 'verbose'],
         { cwd: SAMPLE },
       ),
     )
@@ -244,7 +244,7 @@ describe('xct', () => {
     'stops the run on Ctrl-C, says so at once, and still reports the tests that ran as interrupted',
     () =>
       Effect.gen(function* () {
-        const { stdout, stderr, exitCode } = yield* pressCtrlCAfterTheFirstTest(1)
+        const { stdout, stderr, exitCode } = yield* pressCtrlCAfterTheFirstTest('slow', 1)
 
         expect([
           exitCode,
@@ -260,7 +260,7 @@ describe('xct', () => {
     'quits at once on a second Ctrl-C, with no report',
     () =>
       Effect.gen(function* () {
-        const { stdout, exitCode, took } = yield* pressCtrlCAfterTheFirstTest(2)
+        const { stdout, exitCode, took } = yield* pressCtrlCAfterTheFirstTest('slow-to-stop', 2)
 
         expect([
           exitCode,
@@ -336,7 +336,7 @@ describe('xct', () => {
         expect([
           exitCode,
           `${stdout}${stderr}`.includes(
-            'no run "nope"; runs: sample, failing, slow, flaky, covered, undercovered',
+            'no run "nope"; runs: sample, failing, slow, slow-to-stop, flaky, covered, undercovered',
           ),
         ]).toStrictEqual([78, true])
       }),
