@@ -473,8 +473,25 @@ const sim = Command.make(
 
 const xct = Command.make(
   'xct',
-  selection,
-  Effect.fn('xct')(function* ({ filters, runs, devices, physical, reporter, passWithNoTests }) {
+  {
+    ...selection,
+    update: Flag.Boolean('update').pipe(
+      Flag.withAlias('u'),
+      Flag.withDescription(
+        'Rewrite the snapshots that do not match their reference (swift-snapshot-testing).',
+      ),
+      Flag.withDefault(false),
+    ),
+  },
+  Effect.fn('xct')(function* ({
+    filters,
+    runs,
+    devices,
+    physical,
+    reporter,
+    passWithNoTests,
+    update,
+  }) {
     const path = yield* Path.Path
     const reports = yield* Effect.scoped(
       runAndReport(
@@ -484,7 +501,7 @@ const xct = Command.make(
           devices,
           physical,
           passWithNoTests,
-          updateSnapshots: false,
+          updateSnapshots: update,
           filters,
           xcodebuildArgs,
         }),

@@ -169,6 +169,29 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'tells swift-snapshot-testing to rewrite the snapshots that do not match with -u and --update',
+    () =>
+      Effect.gen(function* () {
+        const runs = yield* Effect.all(
+          ['-u', '--update'].map(flag =>
+            xct('--run', 'sample', flag, 'ArithmeticTests/testFailsOnPurpose'),
+          ),
+        )
+
+        expect(
+          runs.map(({ stdout, exitCode }) => [
+            exitCode,
+            stdout.split('\n').filter(line => line.includes('snapshots record')),
+          ]),
+        ).toStrictEqual([
+          [1, [expect.stringContaining('snapshots record')]],
+          [1, [expect.stringContaining('snapshots record')]],
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'tests only the tests a filter names, and gives xcodebuild the arguments after --',
     () =>
       Effect.gen(function* () {
