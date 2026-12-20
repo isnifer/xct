@@ -26,6 +26,13 @@ describe(chooseReporters, () => {
     })
   })
 
+  it('chooses minimal for agent, once when both are named, as vitest does', () => {
+    expect([
+      chooseReporters(['agent'], [], false).human,
+      chooseReporters(['agent', 'minimal'], [], false).human,
+    ]).toStrictEqual([['minimal'], ['minimal']])
+  })
+
   it('chooses a reporter named twice once, and gives each document the file --output-file names for it', () => {
     expect(
       chooseReporters(

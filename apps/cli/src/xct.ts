@@ -123,7 +123,7 @@ const selection = {
   ),
   reporters: Flag.Literals('reporter', Reporter.literals).pipe(
     Flag.withDescription(
-      'default: a line per suite as each run ends; verbose: a line per test as it finishes; minimal: only what failed and the counts; json: one JSON document of every run once all are done, in .xct/json/output.json; junit: JUnit XML of every run, in .xct/junit/output.xml; github-actions: each failure as a GitHub Actions annotation, added to default on GitHub Actions when no reporter is named. Repeat for several.',
+      'default: a line per suite as each run ends; verbose: a line per test as it finishes; minimal (or agent): only what failed and the counts; json: one JSON document of every run once all are done, in .xct/json/output.json; junit: JUnit XML of every run, in .xct/junit/output.xml; github-actions: each failure as a GitHub Actions annotation, added to default on GitHub Actions when no reporter is named. Repeat for several.',
     ),
     Flag.atLeast(0),
   ),

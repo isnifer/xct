@@ -8,6 +8,7 @@ xct Login Checkout/testPays       # only the tests whose Target/Suite/test() con
 xct --pass-with-no-tests Login    # exit 0 when no test matches
 xct --reporter verbose            # a line per test as it finishes, instead of a line per suite
 xct --reporter minimal            # only what failed, how to run it again and the counts: no live lines, no durations
+xct --reporter agent              # the same as minimal, under the name vitest gives it for AI coding agents
 xct --reporter json               # one JSON document of every run, in .xct/json/output.json
 xct --reporter default --reporter junit --output-file junit=reports/junit.xml   # the report, and JUnit XML in a file
 xct --reporter github-actions     # each failure as a GitHub Actions annotation; added on GitHub Actions on its own

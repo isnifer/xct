@@ -6,8 +6,8 @@ import type Reporter from './Reporter'
 
 /**
  * The reporters the command line chose, each once, as vitest chooses them: when it named none, `default`, and
- * `github-actions` on GitHub Actions. The documents come with the file `--output-file` gives them, null for their file
- * under `.xct/`.
+ * `github-actions` on GitHub Actions; `agent` is `minimal`. The documents come with the file `--output-file` gives them,
+ * null for their file under `.xct/`.
  */
 export default function chooseReporters(
   reporters: ReadonlyArray<Reporter>,
@@ -24,7 +24,7 @@ export default function chooseReporters(
   const chosen = [
     ...new Set<Reporter>(
       reporters.length > 0
-        ? reporters
+        ? reporters.map(reporter => (reporter === 'agent' ? 'minimal' : reporter))
         : ['default', ...(onGitHubActions ? (['github-actions'] as const) : [])],
     ),
   ]
