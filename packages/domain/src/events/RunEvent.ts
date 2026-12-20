@@ -1,11 +1,17 @@
 import * as Schema from 'effect/Schema'
 import LiveProgressLost from './LiveProgressLost'
+import RunBuilding from './RunBuilding'
 import RunFinished from './RunFinished'
+import RunsPlanned from './RunsPlanned'
+import RunStarted from './RunStarted'
 import SimulatorCopyTaken from './SimulatorCopyTaken'
 import SimulatorReserved from './SimulatorReserved'
 import TestAttempted from './TestAttempted'
 
 const RunEvent = Schema.Union([
+  RunsPlanned,
+  RunStarted,
+  RunBuilding,
   TestAttempted,
   LiveProgressLost,
   RunFinished,

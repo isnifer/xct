@@ -1,5 +1,8 @@
 import Run from '@xct/domain/entities/Run'
 import RunReport from '@xct/domain/entities/RunReport'
+import RunBuilding from '@xct/domain/events/RunBuilding'
+import RunsPlanned from '@xct/domain/events/RunsPlanned'
+import RunStarted from '@xct/domain/events/RunStarted'
 import LineCoverage from '@xct/domain/value-objects/LineCoverage'
 import * as Context from 'effect/Context'
 import * as Deferred from 'effect/Deferred'
@@ -118,6 +121,7 @@ export default class RunTestsUseCase extends Context.Service<
           yield* events.publishAll(recorded)
           return report
         }
+        yield* events.publishAll([RunBuilding.make({ run: request.name })])
         const ended = yield* Stream.runFoldEffect(
           runner.run(request, stop),
           (): Run | RunReport => started,
@@ -252,6 +256,9 @@ export default class RunTestsUseCase extends Context.Service<
             { concurrency: 1 },
           )
           const lanes = [...Map.groupBy(planned, step => step.device.name).values()]
+          yield* events.publishAll([
+            RunsPlanned.make({ devices: lanes.map(([first]) => first.device.name) }),
+          ])
           const bail =
             request.bail === 0
               ? null
@@ -298,6 +305,10 @@ export default class RunTestsUseCase extends Context.Service<
                     container,
                   }) =>
                     Effect.gen(function* () {
+                      const name = `${run.name} · ${device.name}${iteration === null ? '' : ` · iteration ${iteration}`}`
+                      yield* events.publishAll([
+                        RunStarted.make({ run: name, device: device.name }),
+                      ])
                       const needed =
                         device.kind === 'simulator'
                         && !(bail !== null && (yield* Deferred.isDone(bail.done)))
@@ -320,7 +331,7 @@ export default class RunTestsUseCase extends Context.Service<
                           : ({ _tag: 'RepeatUntilFailure', runs: request.repeat } as const)
                       const report = yield* runOne(
                         RunnerRequest.make({
-                          name: `${run.name} · ${device.name}${iteration === null ? '' : ` · iteration ${iteration}`}`,
+                          name,
                           root: directory,
                           folder,
                           directory: runDirectory,

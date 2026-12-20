@@ -1155,6 +1155,56 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'tells the state of the run on the terminal tab in OSC 7501, a retried test by its last attempt, and writes none into a pipe',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const capture = `${yield* fileSystem.makeTempDirectoryScoped()}/terminal.txt`
+        const rawStdout = (command: string, args: ReadonlyArray<string>) =>
+          Effect.flatMap(
+            spawner.spawn(
+              ChildProcess.make(command, args, {
+                cwd: SAMPLE,
+                env: { TERM: 'xterm-256color' },
+                extendEnv: true,
+                stdin: 'ignore',
+              }),
+            ),
+            handle => Stream.mkString(Stream.decodeText(handle.stdout)),
+          )
+        const piped = yield* rawStdout(`${import.meta.dirname}/../dist/xct`, ['--run', 'flaky'])
+        yield* rawStdout('script', [
+          '-q',
+          capture,
+          `${import.meta.dirname}/../dist/xct`,
+          '--run',
+          'flaky',
+        ])
+        const reports = [
+          ...(yield* fileSystem.readFileString(capture)).matchAll(
+            /\u001B\]7501;state=(\w+):app=xct:msg=([\w+/=]+)\u001B\\/g,
+          ),
+        ].map(([, state, message]) => `${state} ${Buffer.from(message, 'base64').toString()}`)
+
+        expect([
+          piped.includes('\u001B]7501'),
+          reports.slice(0, 2),
+          reports.slice(2, -2).every(report => report.startsWith('working flaky · mac: ')),
+          reports.includes('working flaky · mac: 1 failed, 3 passed'),
+          reports.slice(-2),
+        ]).toStrictEqual([
+          false,
+          ['working flaky · mac: starting', 'working flaky · mac: building'],
+          true,
+          true,
+          ['done flaky · mac: 8 passed', 'done 8 passed'],
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'writes with xct init the configuration of the picked package and device, checks it as xct doctor does, and exits with 0',
     () =>
       Effect.gen(function* () {

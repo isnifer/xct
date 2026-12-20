@@ -2,8 +2,11 @@ import { describe, expect, it } from '@effect/vitest'
 import RunReport from '@xct/domain/entities/RunReport'
 import TestResult from '@xct/domain/entities/TestResult'
 import LiveProgressLost from '@xct/domain/events/LiveProgressLost'
+import RunBuilding from '@xct/domain/events/RunBuilding'
 import type RunEvent from '@xct/domain/events/RunEvent'
 import RunFinished from '@xct/domain/events/RunFinished'
+import RunsPlanned from '@xct/domain/events/RunsPlanned'
+import RunStarted from '@xct/domain/events/RunStarted'
 import SimulatorCopyTaken from '@xct/domain/events/SimulatorCopyTaken'
 import SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import TestAttempted from '@xct/domain/events/TestAttempted'
@@ -579,7 +582,7 @@ describe(RunTestsUseCase, () => {
   )
 
   it.effect(
-    'tells each attempt as it finishes, then the report of the results the runner gives at its end',
+    'tells the devices it plans, each run as it starts and builds, each attempt as it finishes, then the report of the results the runner gives at its end',
     () =>
       Effect.gen(function* () {
         const { ran, published } = runTests([subtractsFails, adds, subtractsPasses, stopped])
@@ -588,12 +591,45 @@ describe(RunTestsUseCase, () => {
 
         expect(report).toStrictEqual(unitReport)
         expect(published).toStrictEqual([
+          RunsPlanned.make({ devices: ['mac'] }),
+          RunStarted.make({ run: 'unit · mac', device: 'mac' }),
+          RunBuilding.make({ run: 'unit · mac' }),
           TestAttempted.make({ run: 'unit · mac', attempt: subtractsFails }),
           TestAttempted.make({ run: 'unit · mac', attempt: adds }),
           TestAttempted.make({ run: 'unit · mac', attempt: subtractsPasses }),
           RunFinished.make({ report }),
         ])
       }),
+  )
+
+  it.effect('tells every device of the chosen runs once before any run starts on one', () =>
+    Effect.gen(function* () {
+      const { ran, published } = runTests([stopped], {
+        config: {
+          macs: { mac: {}, studio: {} },
+          runs: [
+            { name: 'unit', scheme: 'Sample', devices: ['studio', 'mac'] },
+            { name: 'later', scheme: 'Sample', devices: ['studio'] },
+          ],
+        },
+      })
+
+      yield* ran
+
+      expect([
+        published[0],
+        published
+          .flatMap(event => (event._tag === 'RunStarted' ? [event] : []))
+          .toSorted((a, b) => a.run.localeCompare(b.run)),
+      ]).toStrictEqual([
+        RunsPlanned.make({ devices: ['studio', 'mac'] }),
+        [
+          RunStarted.make({ run: 'later · studio', device: 'studio' }),
+          RunStarted.make({ run: 'unit · mac', device: 'mac' }),
+          RunStarted.make({ run: 'unit · studio', device: 'studio' }),
+        ],
+      ])
+    }),
   )
 
   it.effect(
@@ -606,7 +642,7 @@ describe(RunTestsUseCase, () => {
         const [report] = yield* ran
 
         expect(report).toStrictEqual(unitReport)
-        expect(published).toStrictEqual([
+        expect(published.slice(3)).toStrictEqual([
           TestAttempted.make({ run: 'unit · mac', attempt: adds }),
           lost,
           RunFinished.make({ report }),

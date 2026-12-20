@@ -62,6 +62,7 @@ import formatSetupChecks from '#cli/report/formatSetupChecks'
 import formatSuites from '#cli/report/formatSuites'
 import OutputFile from '#cli/report/OutputFile'
 import Reporter from '#cli/report/Reporter'
+import trackProgramStatus from '#cli/report/trackProgramStatus'
 import trackProgress from '#cli/report/trackProgress'
 import openSimulatorPane from '#cli/rex/openSimulatorPane'
 import formatScreenFrame from '#cli/sim/formatScreenFrame'
@@ -82,6 +83,7 @@ const NO_SCREEN_RECHECK = Duration.millis(500)
 const CONFIGURATION_DOCS = 'https://github.com/isnifer/xct/blob/master/docs/configuration.md'
 const NEXT_FRAME = Duration.millis(200)
 const ON_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === 'true'
+const ON_TERMINAL = process.stdout.isTTY && process.env.TERM !== 'dumb'
 /** Where a document reporter writes without `--output-file`, under `.xct/<reporter>/` next to xct.config.ts, and how it names itself, as vitest writes `.vitest/json/output.json`. */
 const DOCUMENTS = {
   json: { file: 'output.json', label: 'JSON' },
@@ -171,6 +173,11 @@ const runAndReport = Effect.fn('runAndReport')(function* (
   ) => Effect.Effect<void, never, ChildProcessSpawner>,
 ) {
   const reporters = chooseReporters(chosen.reporters, chosen.outputFiles, ON_GITHUB_ACTIONS)
+  const programStatus = ON_TERMINAL ? trackProgramStatus() : null
+  const showStatus = (sequence: string | null) =>
+    sequence === null ? Effect.void : Effect.sync(() => process.stdout.write(sequence))
+  const followStatus = (event: Parameters<ReturnType<typeof trackProgramStatus>['follow']>[0]) =>
+    programStatus === null ? Effect.void : showStatus(programStatus.follow(event))
   const startTime = yield* Clock.currentTimeMillis
   const session = yield* Effect.gen(function* () {
     const events = yield* RunEvents
@@ -179,15 +186,20 @@ const runAndReport = Effect.fn('runAndReport')(function* (
     const printer = yield* events.subscribe.pipe(
       Stream.runForEach(event =>
         Match.valueTags(event, {
-          TestAttempted: ({ run, attempt }) =>
+          RunsPlanned: followStatus,
+          RunStarted: followStatus,
+          RunBuilding: followStatus,
+          TestAttempted: attempted =>
             Effect.forEach(
               reporters.human,
               reporter =>
                 Match.value(reporter).pipe(
-                  Match.when('verbose', () => Console.log(formatAttempt(run, attempt))),
+                  Match.when('verbose', () =>
+                    Console.log(formatAttempt(attempted.run, attempted.attempt)),
+                  ),
                   Match.when('default', () =>
                     Effect.flatMap(Clock.currentTimeMillis, now => {
-                      const line = progress(run, attempt, now)
+                      const line = progress(attempted.run, attempted.attempt, now)
                       return line === null ? Effect.void : Console.log(line)
                     }),
                   ),
@@ -195,7 +207,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
                   Match.exhaustive,
                 ),
               { concurrency: 1, discard: true },
-            ),
+            ).pipe(Effect.andThen(followStatus(attempted))),
           SimulatorCopyTaken: ({ device, simulator, copy }) =>
             Console.error(
               `xct: ${simulator} is in use (another xct holds it, or something booted it outside xct): ${device} tests on its copy ${copy}, which has only the settings of xct.config.ts, not ones changed by hand`,
@@ -203,20 +215,20 @@ const runAndReport = Effect.fn('runAndReport')(function* (
           SimulatorReserved: onSimulatorReserved,
           LiveProgressLost: ({ reason }) =>
             Console.error(`xct: the tests are reported when the run ends: ${reason}`),
-          RunFinished: ({ report }) =>
+          RunFinished: finished =>
             Effect.forEach(
               reporters.human,
               reporter =>
                 Console.log(
                   [
-                    ...(reporter === 'default' && report.tests.length > 0
-                      ? [formatSuites(report)]
+                    ...(reporter === 'default' && finished.report.tests.length > 0
+                      ? [formatSuites(finished.report)]
                       : []),
-                    formatRunReport(report, request.start, reporter === 'minimal'),
+                    formatRunReport(finished.report, request.start, reporter === 'minimal'),
                   ].join('\n'),
                 ),
               { concurrency: 1, discard: true },
-            ),
+            ).pipe(Effect.andThen(followStatus(finished))),
         }),
       ),
       Effect.forkDetach({ startImmediately: true }),
@@ -309,6 +321,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
       }),
     { concurrency: 1, discard: true },
   )
+  yield* showStatus(programStatus === null ? null : programStatus.finish(reports))
   return reports
 })
 

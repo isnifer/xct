@@ -91,6 +91,13 @@ waiting line while none is booted. A run with workers tests on several copies: `
 In Rex, `xct watch` opens a pane next to itself with `xct sim` for each simulator it tests on, one per worker, and closes
 them when it quits.
 
+On a terminal, xct tells the state of its runs to the tab in the
+[Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status.md) (OSC 7501), which Rex shows:
+working while a run starts, builds and finishes its tests, with the counts so far, then done, error, or idle after
+Ctrl-C. With several devices each device has its own record, named like the device, and the end of all runs sets the
+tab's own. Terminals that do not know the sequence ignore it; nothing is written into a pipe, a file, or with
+`TERM=dumb`.
+
 ## Ctrl-C
 
 The first Ctrl-C stops xcodebuild the way Xcode does, reports what ran and exits with 130; xcodebuild can take up to
