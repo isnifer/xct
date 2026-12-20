@@ -29,6 +29,8 @@ export default class RunReport extends Schema.Class<RunReport, Brand.Brand<'RunR
     /** Null when the run measured none. */
     coverage: Schema.NullOr(LineCoverage),
     passesWithNoTests: Schema.Boolean,
+    /** How many times a failed test may run again before it fails. */
+    retries: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     /** The log of xcodebuild, which says what the results do not; none for a run `--bail` cancelled before it started. */
     log: Schema.NullOr(Schema.NonEmptyString),
     iteration: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),

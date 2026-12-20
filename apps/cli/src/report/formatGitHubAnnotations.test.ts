@@ -22,6 +22,7 @@ const run = {
   snapshots: [],
   coverage: null,
   passesWithNoTests: false,
+  retries: 0,
   iteration: null,
 } as const
 const test = (identifier: string, fields: Partial<Omit<TestResult, 'id'>> = {}) =>

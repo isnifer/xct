@@ -94,8 +94,8 @@ export default class RunTestsUseCase extends Context.Service<
           readonly done: Deferred.Deferred<void>
         } | null,
       ) {
-        const failuresToFail =
-          request.rerun?._tag === 'RetryOnFailure' ? request.rerun.retries + 1 : 1
+        const retries = request.rerun?._tag === 'RetryOnFailure' ? request.rerun.retries : 0
+        const failuresToFail = retries + 1
         const failures = new Map<string, number>()
         const started = Run.make({
           name: request.name,
@@ -103,6 +103,7 @@ export default class RunTestsUseCase extends Context.Service<
           destination: request.destinations[0].label,
           slowTestThreshold,
           passesWithNoTests: request.passesWithNoTests,
+          retries,
           iteration: request.iteration,
           attempts: [],
         })

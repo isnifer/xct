@@ -898,6 +898,50 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'appends the job summary to GITHUB_STEP_SUMMARY on GitHub Actions as vitest does, with the flaky tests linked to where they failed',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const summary = `${yield* fileSystem.makeTempDirectoryScoped()}/summary.md`
+        const onGitHubActions = {
+          directory: SAMPLE,
+          env: {
+            GITHUB_ACTIONS: 'true',
+            GITHUB_WORKSPACE: REPOSITORY,
+            GITHUB_STEP_SUMMARY: summary,
+            GITHUB_REPOSITORY: 'isnifer/xct',
+            GITHUB_SHA: 'abc123',
+          },
+        }
+        yield* xctWith(onGitHubActions, ['--run', 'failing'])
+        yield* xctWith(onGitHubActions, ['--run', 'flaky'])
+
+        expect(
+          (yield* fileSystem.readFileString(summary))
+            .split('\n')
+            .filter(line => line.startsWith('- ') || line.startsWith('#')),
+        ).toStrictEqual([
+          '## xct Test Report',
+          '### Summary',
+          '- **Test Files**: ❌ **1 failure** · 1 total',
+          '- **Test Results**: ❌ **2 failures** · ✅ **6 passes** · 8 total',
+          '- **Other**: 2 skips · 2 total',
+          '## xct Test Report',
+          '### Summary',
+          '- **Test Files**: ✅ **1 pass** · 1 total',
+          expect.stringMatching(/^- \*\*Test Results\*\*: ✅ \*\*\d+ passes\*\* · \d+ total$/),
+          expect.stringMatching(/^- \*\*Other\*\*: /),
+          '### Flaky Tests',
+          '##### `flaky · mac` (1 flaky tests)',
+          expect.stringMatching(
+            /^- \[`SampleTests > FlakyTests > testPassesOnRetry\(\)`\]\(https:\/\/github\.com\/isnifer\/xct\/blob\/abc123\/Fixtures\/Sample\/Tests\/SampleTests\/FlakyTests\.swift#L\d+\) \(\*\*passed on retry 1 out of 1\*\*\)$/,
+          ),
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'refuses an --output-file of another kind or of a reporter not chosen, and exits with 1',
     () =>
       Effect.gen(function* () {

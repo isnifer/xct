@@ -41,6 +41,7 @@ const report = (device: string, fields: Partial<RunReport>) =>
     snapshots: [],
     coverage: null,
     passesWithNoTests: false,
+    retries: 0,
     iteration: null,
     log: `/caches/ui-${device}/test.log`,
     ...fields,

@@ -49,8 +49,10 @@ json=<path>` or `junit=<path>` names, creating its folder; then they say where t
 
 `github-actions` writes each failure of a failed test, and each error no test owns, as an `::error` workflow command
 once all runs are done, so GitHub shows it on its line of the pull request: titled `[run · device] Target > Suite >
-test()`, its path relative to `GITHUB_WORKSPACE`, the hint xct has for it after the message. As vitest does, xct adds
-it to `default` when `GITHUB_ACTIONS` is `true` and the command line names no reporter.
+test()`, its path relative to `GITHUB_WORKSPACE`, the hint xct has for it after the message. When `GITHUB_STEP_SUMMARY`
+is set, it also appends the job summary GitHub shows on the page of the job: the runs and tests that failed and passed,
+and the flaky tests of each run, linked to where they first failed. As vitest does, xct adds it to `default` when
+`GITHUB_ACTIONS` is `true` and the command line names no reporter.
 
 ## Snapshots
 

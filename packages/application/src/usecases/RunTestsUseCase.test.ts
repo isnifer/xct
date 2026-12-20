@@ -120,6 +120,7 @@ const unitReport = RunReport.make({
   destination: 'macOS',
   slowTestThreshold: Duration.millis(300),
   passesWithNoTests: false,
+  retries: 0,
   iteration: null,
   ...stopped,
   coverage: null,

@@ -26,6 +26,7 @@ const run = {
   snapshots: [],
   coverage: null,
   passesWithNoTests: false,
+  retries: 0,
   iteration: null,
 } as const
 const SNAPSHOT_MISMATCH = 'Snapshot "testGreets.1" does not match reference.'

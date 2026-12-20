@@ -20,6 +20,8 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
   /** A passing test that took longer is slow. */
   slowTestThreshold: Schema.Duration,
   passesWithNoTests: Schema.Boolean,
+  /** How many times a failed test may run again before it fails. */
+  retries: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   iteration: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   attempts: Schema.Array(TestAttempt),
 }) {
@@ -56,6 +58,7 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
       destination: this.destination,
       slowTestThreshold: this.slowTestThreshold,
       passesWithNoTests: this.passesWithNoTests,
+      retries: this.retries,
       iteration: this.iteration,
       ...end,
     })

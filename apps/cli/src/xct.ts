@@ -57,6 +57,7 @@ import RunsNotPassed from '#cli/errors/RunsNotPassed'
 import chooseReporters from '#cli/report/chooseReporters'
 import formatAttempt from '#cli/report/formatAttempt'
 import formatGitHubAnnotations from '#cli/report/formatGitHubAnnotations'
+import formatJobSummary from '#cli/report/formatJobSummary'
 import formatJsonReport from '#cli/report/formatJsonReport'
 import formatJunitReport from '#cli/report/formatJunitReport'
 import formatRunReport from '#cli/report/formatRunReport'
@@ -315,15 +316,37 @@ const runAndReport = Effect.fn('runAndReport')(function* (
       { concurrency: 1, discard: true },
     )
   }
+  const fileSystem = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const workspace = process.env.GITHUB_WORKSPACE
   if (reporters.githubActions) {
     yield* Effect.forEach(
-      formatGitHubAnnotations(reports, process.env.GITHUB_WORKSPACE ?? null),
+      formatGitHubAnnotations(reports, workspace ?? null),
       command => Console.log(`\n${command}`),
       { concurrency: 1, discard: true },
     )
   }
-  const fileSystem = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
+  const summaryFile = process.env.GITHUB_STEP_SUMMARY
+  if (reporters.githubActions && summaryFile !== undefined) {
+    const repository = process.env.GITHUB_REPOSITORY
+    const commit = process.env.GITHUB_SHA
+    yield* fileSystem
+      .writeFileString(
+        summaryFile,
+        formatJobSummary(
+          reports,
+          repository !== undefined && commit !== undefined && workspace !== undefined
+            ? { repository, commit, workspace }
+            : null,
+        ),
+        { flag: 'a' },
+      )
+      .pipe(
+        Effect.catch(error =>
+          Console.error(`xct: cannot write the job summary to ${summaryFile}: ${error.message}`),
+        ),
+      )
+  }
   const configSource = yield* XctConfigSource
   const timestamp = new Date(yield* Clock.currentTimeMillis).toISOString()
   yield* Effect.forEach(

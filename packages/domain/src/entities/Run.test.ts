@@ -21,6 +21,7 @@ const started = Run.make({
   destination: 'iPhone 18 Pro, iOS 27.3',
   slowTestThreshold: Duration.millis(300),
   passesWithNoTests: false,
+  retries: 0,
   iteration: null,
   attempts: [],
 })
@@ -88,6 +89,7 @@ describe(Run, () => {
         destination: 'iPhone 18 Pro, iOS 27.3',
         slowTestThreshold: Duration.millis(300),
         passesWithNoTests: false,
+        retries: 0,
         iteration: null,
         ...end,
       }),
