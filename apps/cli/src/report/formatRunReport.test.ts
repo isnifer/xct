@@ -46,7 +46,8 @@ const twoAndTwo = Issue.make({
     column: null,
   }),
 })
-const textOf = (report: RunReport) => stripVTControlCharacters(formatRunReport(report, DIRECTORY))
+const textOf = (report: RunReport, minimal = false) =>
+  stripVTControlCharacters(formatRunReport(report, DIRECTORY, minimal))
 
 describe(formatRunReport, () => {
   it('writes the counts as vitest does, a test that failed as it said it would apart, and how long the build and the tests took', () => {
@@ -187,6 +188,43 @@ describe(formatRunReport, () => {
       '  ❯ Tests/SampleTests/ArithmeticTests.swift:7',
       '  hint: If the change is intended, run xct -u to rewrite the reference; otherwise fix the code the snapshot shows.',
     ])
+  })
+
+  it('writes for the minimal reporter only the counts of a run that passed', () => {
+    expect(
+      textOf(RunReport.make({ ...run, tests: [test('ArithmeticTests/testAdds()')] }), true),
+    ).toBe(['', ' Tests     1 passed (1)'].join('\n'))
+  })
+
+  it('writes for the minimal reporter what failed, how to run it again and the counts, with no duration', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          tests: [
+            test('ArithmeticTests/testAdds()', { status: 'failed', issues: [twoAndTwo] }),
+            test('ArithmeticTests/testSubtracts()'),
+          ],
+        }),
+        true,
+      ),
+    ).toBe(
+      [
+        '',
+        '× unit · mac · Sample · platform=macOS',
+        '',
+        '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯',
+        '',
+        'FAIL SampleTests/ArithmeticTests/testAdds()',
+        'XCTAssertEqual failed: ("4") is not equal to ("5") - two and two',
+        '  ❯ Tests/SampleTests/ArithmeticTests.swift:7',
+        '',
+        ' log: /Users/me/Library/Caches/xct/Sample-0a1b2c3d/unit-mac/test.log',
+        ' rerun: xct --last-failed',
+        '',
+        ' Tests     1 failed | 1 passed (2)',
+      ].join('\n'),
+    )
   })
 
   it('writes each failed test with what failed, where in the project, and what it attached', () => {

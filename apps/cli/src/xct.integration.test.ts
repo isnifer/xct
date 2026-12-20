@@ -685,6 +685,42 @@ describe('xct', () => {
     BUILD_AND_TEST_TIMEOUT,
   )
 
+  it.effect.skipIf(isOff)(
+    'writes with --reporter minimal only the counts of a run that passed',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--reporter', 'minimal', '--run', 'sample')
+
+        expect([exitCode, stdout]).toStrictEqual([0, '\n Tests     8 passed | 2 skipped (10)\n'])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'writes with --reporter minimal what failed and how to run it again, with no suite lines and no duration',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--reporter', 'minimal', '--run', 'failing')
+        const lines = stdout.split('\n')
+
+        expect([
+          exitCode,
+          lines.filter(line => line.startsWith('FAIL ')),
+          lines.filter(line => line.startsWith(' rerun: ')),
+          lines.some(line => line.startsWith(' Duration') || line.includes(' |failing · mac| ')),
+        ]).toStrictEqual([
+          1,
+          [
+            'FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()',
+            'FAIL SampleTests/Addition/failsOnPurpose()',
+          ],
+          [' rerun: xct --last-failed'],
+          false,
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
   it.effect.skipIf(isOff)('refuses --iterations under 2 and exits with 1', () =>
     Effect.gen(function* () {
       const { stdout, stderr, exitCode } = yield* xct('--iterations', '1', '--run', 'sample')

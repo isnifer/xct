@@ -67,6 +67,7 @@ describe(formatRunsSummary, () => {
             report('ipad', { ending: 'buildFailed', testDuration: Duration.zero, errors: [WHY] }),
           ],
           Duration.seconds(75),
+          false,
         ),
       ),
     ).toBe(
@@ -82,6 +83,29 @@ describe(formatRunsSummary, () => {
     )
   })
 
+  it('writes no durations for the minimal reporter', () => {
+    expect(
+      stripVTControlCharacters(
+        formatRunsSummary(
+          [
+            report('iphone', { tests: [test('CounterTests/addsOne()', 'passed')] }),
+            report('ipad', { ending: 'buildFailed', testDuration: Duration.zero, errors: [WHY] }),
+          ],
+          Duration.seconds(75),
+          true,
+        ),
+      ),
+    ).toBe(
+      [
+        '',
+        ' ✓ ui · iphone · 1 passed (1)',
+        ' × ui · ipad · build failed',
+        '',
+        ' Tests     1 passed (1)',
+      ].join('\n'),
+    )
+  })
+
   it('counts the snapshots of every run together', () => {
     expect(
       stripVTControlCharacters(
@@ -91,6 +115,7 @@ describe(formatRunsSummary, () => {
             report('ipad', { snapshots: [snapshot('written')] }),
           ],
           Duration.seconds(75),
+          false,
         ),
       )
         .split('\n')

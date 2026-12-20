@@ -7,6 +7,7 @@ xct --run tv --physical           # also on the physical devices of the chosen r
 xct Login Checkout/testPays       # only the tests whose Target/Suite/test() contains one of these
 xct --pass-with-no-tests Login    # exit 0 when no test matches
 xct --reporter verbose            # a line per test as it finishes, instead of a line per suite
+xct --reporter minimal            # only what failed, how to run it again and the counts: no live lines, no durations
 xct -u                            # rewrite the snapshots that do not match their reference (swift-snapshot-testing)
 xct --bail 1                      # stop once this many tests failed; no later run starts
 xct --retry 2                     # run a failed test again up to 2 times, instead of each run's retry

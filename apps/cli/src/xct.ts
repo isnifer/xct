@@ -105,9 +105,9 @@ const selection = {
     ),
     Flag.withDefault(false),
   ),
-  reporter: Flag.Literals('reporter', ['default', 'verbose']).pipe(
+  reporter: Flag.Literals('reporter', ['default', 'verbose', 'minimal']).pipe(
     Flag.withDescription(
-      'default: a line per suite as each run ends; verbose: a line per test as it finishes.',
+      'default: a line per suite as each run ends; verbose: a line per test as it finishes; minimal: only what failed and the counts.',
     ),
     Flag.withDefault('default'),
   ),
@@ -187,7 +187,7 @@ const refuse = (
 
 const runAndReport = Effect.fn('runAndReport')(function* (
   request: RunTestsRequest,
-  reporter: 'default' | 'verbose',
+  reporter: 'default' | 'verbose' | 'minimal',
   onSimulatorReserved: (
     reserved: SimulatorReserved,
   ) => Effect.Effect<void, never, ChildProcessSpawner>,
@@ -200,12 +200,17 @@ const runAndReport = Effect.fn('runAndReport')(function* (
       Stream.runForEach(event =>
         Match.valueTags(event, {
           TestAttempted: ({ run, attempt }) =>
-            reporter === 'verbose'
-              ? Console.log(formatAttempt(run, attempt))
-              : Effect.flatMap(Clock.currentTimeMillis, now => {
+            Match.value(reporter).pipe(
+              Match.when('verbose', () => Console.log(formatAttempt(run, attempt))),
+              Match.when('default', () =>
+                Effect.flatMap(Clock.currentTimeMillis, now => {
                   const line = progress(run, attempt, now)
                   return line === null ? Effect.void : Console.log(line)
                 }),
+              ),
+              Match.when('minimal', () => Effect.void),
+              Match.exhaustive,
+            ),
           SimulatorCopyTaken: ({ device, simulator, copy }) =>
             Console.error(
               `xct: ${simulator} is in use (another xct holds it, or something booted it outside xct): ${device} tests on its copy ${copy}, which has only the settings of xct.config.ts, not ones changed by hand`,
@@ -219,7 +224,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
                 ...(reporter === 'default' && report.tests.length > 0
                   ? [formatSuites(report)]
                   : []),
-                formatRunReport(report, request.start),
+                formatRunReport(report, request.start, reporter === 'minimal'),
               ].join('\n'),
             ),
         }),
@@ -245,7 +250,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
     Effect.mapError(refuse),
   )
   if (new Set(reports.map(report => report.destination)).size > 1) {
-    yield* Console.log(formatRunsSummary(reports, took))
+    yield* Console.log(formatRunsSummary(reports, took, reporter === 'minimal'))
   }
   return reports
 })

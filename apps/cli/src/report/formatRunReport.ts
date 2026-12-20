@@ -12,9 +12,14 @@ import markOf from './markOf'
 /**
  * A run once it ends, as vitest writes it: a failed build and why, or the failed tests with what
  * failed and where, the errors no test owns and the flaky tests; then the counts and how long it took. Paths inside
- * `directory` are written relative to it.
+ * `directory` are written relative to it. The minimal reporter, as vitest's, leaves out a run that passed but for its
+ * counts, says how to run the failed tests again, and writes no duration.
  */
-export default function formatRunReport(report: RunReport, directory: string): string {
+export default function formatRunReport(
+  report: RunReport,
+  directory: string,
+  minimal: boolean,
+): string {
   const relative = (file: string) =>
     file.startsWith(`${directory}/`) ? file.slice(directory.length + 1) : file
   const describe = (issue: Issue) => {
@@ -46,7 +51,7 @@ export default function formatRunReport(report: RunReport, directory: string): s
   const flaky = report.tests.filter(test => test.isFlaky)
 
   return [
-    `\n${markOf(report.outcome)} ${title}`,
+    ...(minimal && report.outcome === 'passed' ? [] : [`\n${markOf(report.outcome)} ${title}`]),
     ...(failed.length > 0 || report.errors.length > 0
       ? [
           `\n${styleText('red', `⎯⎯⎯ Failed Tests ${failed.length} ⎯⎯⎯`)}`,
@@ -86,16 +91,21 @@ export default function formatRunReport(report: RunReport, directory: string): s
           ]),
         ]
       : []),
+    ...(minimal && failed.length > 0 ? [styleText('dim', ' rerun: xct --last-failed')] : []),
     '',
     ...(report.outcome === 'noTests' ? [styleText('yellow', ' No test found')] : []),
     ...(report.outcome === 'cancelled' ? [styleText('yellow', ' Cancelled by --bail')] : []),
     ...(report.outcome === 'interrupted' ? [styleText('yellow', ' Interrupted')] : []),
     ` ${styleText('dim', 'Tests')}     ${formatCounts(report.tests)}`,
     ...formatSnapshotCounts(report.snapshots),
-    ` ${styleText('dim', 'Duration')}  ${formatDuration(Duration.sum(report.buildDuration, report.testDuration))} ${styleText(
-      'dim',
-      `(build ${formatDuration(report.buildDuration)}, tests ${formatDuration(report.testDuration)})`,
-    )}`,
+    ...(minimal
+      ? []
+      : [
+          ` ${styleText('dim', 'Duration')}  ${formatDuration(Duration.sum(report.buildDuration, report.testDuration))} ${styleText(
+            'dim',
+            `(build ${formatDuration(report.buildDuration)}, tests ${formatDuration(report.testDuration)})`,
+          )}`,
+        ]),
     ...formatLineCoverage(report.coverage),
   ].join('\n')
 }
