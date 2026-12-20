@@ -23,11 +23,18 @@ const coverageRowsOf = (stdout: string) =>
     .filter(line => line.includes(' | '))
 const isOff = Bun.env.XCT_INTEGRATION === undefined
 
-const xctIn = (directory: string, ...args: ReadonlyArray<string>) =>
+const xctWith = (
+  { directory, env }: { readonly directory: string; readonly env: Record<string, string> },
+  args: ReadonlyArray<string>,
+) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const handle = yield* spawner.spawn(
-      ChildProcess.make(`${import.meta.dirname}/../dist/xct`, args, { cwd: directory }),
+      ChildProcess.make(`${import.meta.dirname}/../dist/xct`, args, {
+        cwd: directory,
+        env,
+        extendEnv: true,
+      }),
     )
     const [stdout, stderr, exitCode] = yield* Effect.all(
       [
@@ -43,7 +50,10 @@ const xctIn = (directory: string, ...args: ReadonlyArray<string>) =>
       exitCode,
     }
   }).pipe(Effect.provide(BunServices.layer))
+const xctIn = (directory: string, ...args: ReadonlyArray<string>) =>
+  xctWith({ directory, env: {} }, args)
 const xct = (...args: ReadonlyArray<string>) => xctIn(SAMPLE, ...args)
+const REPOSITORY = resolve(`${import.meta.dirname}/../../..`)
 /** A person presses Ctrl-C again a moment after xct says it is stopping, not at once. */
 const SECOND_PRESS_DELAY = Duration.seconds(1)
 
@@ -855,6 +865,35 @@ describe('xct', () => {
           '<testsuites name="xct tests" tests="10" failures="2" errors="0" time="">',
         ])
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'writes each failure as a GitHub Actions annotation on GitHub Actions when no reporter is named, its path relative to the workspace, as vitest does, and none when one is',
+    () =>
+      Effect.gen(function* () {
+        const onGitHubActions = {
+          directory: SAMPLE,
+          env: { GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: REPOSITORY },
+        }
+        const unnamed = yield* xctWith(onGitHubActions, ['--run', 'failing'])
+        const named = yield* xctWith(onGitHubActions, ['--reporter', 'default', '--run', 'failing'])
+
+        expect([
+          unnamed.exitCode,
+          unnamed.stdout.split('\n').filter(line => line.startsWith('::')),
+          unnamed.stdout.includes(' Tests     2 failed | 6 passed | 2 skipped (10)'),
+          named.stdout.includes('::error'),
+        ]).toStrictEqual([
+          1,
+          [
+            '::error file=Fixtures/Sample/Tests/SampleTests/ArithmeticTests.swift,line=7,title=[failing · mac] SampleTests > ArithmeticTests > testFailsOnPurpose()::XCTAssertEqual failed: ("4") is not equal to ("5") - two and two',
+            '::error file=Fixtures/Sample/Tests/SampleTests/SwiftTestingTests.swift,line=8,title=[failing · mac] SampleTests > Addition > failsOnPurpose()::Expectation failed: Sample.add(1, 1) == 3%0ASample.add(1, 1) → 2',
+          ],
+          true,
+          false,
+        ])
+      }),
     BUILD_AND_TEST_TIMEOUT,
   )
 

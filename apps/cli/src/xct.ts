@@ -55,15 +55,15 @@ import ReportNotWritten from '#cli/errors/ReportNotWritten'
 import RunRefused from '#cli/errors/RunRefused'
 import RunsNotPassed from '#cli/errors/RunsNotPassed'
 import chooseReporters from '#cli/report/chooseReporters'
-import DocumentReporter from '#cli/report/DocumentReporter'
 import formatAttempt from '#cli/report/formatAttempt'
+import formatGitHubAnnotations from '#cli/report/formatGitHubAnnotations'
 import formatJsonReport from '#cli/report/formatJsonReport'
 import formatJunitReport from '#cli/report/formatJunitReport'
 import formatRunReport from '#cli/report/formatRunReport'
 import formatRunsSummary from '#cli/report/formatRunsSummary'
 import formatSuites from '#cli/report/formatSuites'
-import HumanReporter from '#cli/report/HumanReporter'
 import OutputFile from '#cli/report/OutputFile'
+import Reporter from '#cli/report/Reporter'
 import trackProgress from '#cli/report/trackProgress'
 import openSimulatorPane from '#cli/rex/openSimulatorPane'
 import formatScreenFrame from '#cli/sim/formatScreenFrame'
@@ -82,6 +82,7 @@ const SHOW_CURSOR = '\u001B[?25h'
 const NOT_BOOTED_RECHECK = Duration.seconds(1)
 const NO_SCREEN_RECHECK = Duration.millis(500)
 const NEXT_FRAME = Duration.millis(200)
+const ON_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === 'true'
 /** Where a document reporter writes without `--output-file`, under `.xct/<reporter>/` next to xct.config.ts, and how it names itself, as vitest writes `.vitest/json/output.json`. */
 const DOCUMENTS = {
   json: { file: 'output.json', label: 'JSON' },
@@ -119,18 +120,15 @@ const selection = {
     ),
     Flag.withDefault(false),
   ),
-  reporters: Flag.Literals('reporter', [
-    ...HumanReporter.literals,
-    ...DocumentReporter.literals,
-  ]).pipe(
+  reporters: Flag.Literals('reporter', Reporter.literals).pipe(
     Flag.withDescription(
-      'default: a line per suite as each run ends; verbose: a line per test as it finishes; minimal: only what failed and the counts; json: one JSON document of every run once all are done; junit: JUnit XML of every run once all are done. Repeat for several; while json or junit writes to standard output, the others write to standard error.',
+      'default: a line per suite as each run ends; verbose: a line per test as it finishes; minimal: only what failed and the counts; json: one JSON document of every run once all are done, in .xct/json/output.json; junit: JUnit XML of every run, in .xct/junit/output.xml; github-actions: each failure as a GitHub Actions annotation, added to default on GitHub Actions when no reporter is named. Repeat for several.',
     ),
     Flag.atLeast(0),
   ),
   outputFiles: Flag.String('output-file').pipe(
     Flag.withDescription(
-      'Where the json or junit reporter writes instead of standard output, as json=<path> or junit=<path>; repeat for both.',
+      'Where the json or junit reporter writes instead of .xct/, as json=<path> or junit=<path>; repeat for both.',
     ),
     Flag.filterMap(Schema.decodeUnknownOption(OutputFile), () => 'json=<path> or junit=<path>'),
     Flag.atLeast(0),
@@ -145,10 +143,10 @@ const validateReporters = ({
   reporters,
   outputFiles,
 }: {
-  readonly reporters: ReadonlyArray<HumanReporter | DocumentReporter>
+  readonly reporters: ReadonlyArray<Reporter>
   readonly outputFiles: ReadonlyArray<OutputFile>
 }) => {
-  const { documents } = chooseReporters(reporters, outputFiles)
+  const { documents } = chooseReporters(reporters, outputFiles, ON_GITHUB_ACTIONS)
   const named = outputFiles.map(([reporter]) => reporter)
   const unchosen = named.find(reporter =>
     documents.every(document => document.reporter !== reporter),
@@ -234,14 +232,14 @@ const refuse = (
 const runAndReport = Effect.fn('runAndReport')(function* (
   request: RunTestsRequest,
   chosen: {
-    readonly reporters: ReadonlyArray<HumanReporter | DocumentReporter>
+    readonly reporters: ReadonlyArray<Reporter>
     readonly outputFiles: ReadonlyArray<OutputFile>
   },
   onSimulatorReserved: (
     reserved: SimulatorReserved,
   ) => Effect.Effect<void, never, ChildProcessSpawner>,
 ) {
-  const reporters = chooseReporters(chosen.reporters, chosen.outputFiles)
+  const reporters = chooseReporters(chosen.reporters, chosen.outputFiles, ON_GITHUB_ACTIONS)
   const startTime = yield* Clock.currentTimeMillis
   const session = yield* Effect.gen(function* () {
     const events = yield* RunEvents
@@ -314,6 +312,13 @@ const runAndReport = Effect.fn('runAndReport')(function* (
     yield* Effect.forEach(
       reporters.human,
       reporter => Console.log(formatRunsSummary(reports, took, reporter === 'minimal')),
+      { concurrency: 1, discard: true },
+    )
+  }
+  if (reporters.githubActions) {
+    yield* Effect.forEach(
+      formatGitHubAnnotations(reports, process.env.GITHUB_WORKSPACE ?? null),
+      command => Console.log(`\n${command}`),
       { concurrency: 1, discard: true },
     )
   }

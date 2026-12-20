@@ -13,7 +13,7 @@ The Swift xct switches to the minimal report, only the failures and the counts, 
 
 ## Decision
 
-2026-12-17: the TypeScript CLI prints the default report unless the command line or the config names another one (`--reporter minimal`). It reads no environment variable and detects no agent to choose the format; this is where it departs from vitest.
+2026-12-17: the TypeScript CLI prints the default report unless the command line or the config names another one (`--reporter minimal`). It reads no environment variable that says an AI coding agent runs it and detects no agent to choose the format; this is where it departs from vitest.
 
 ## Acceptance criteria
 

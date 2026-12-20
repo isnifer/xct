@@ -10,6 +10,7 @@ xct --reporter verbose            # a line per test as it finishes, instead of a
 xct --reporter minimal            # only what failed, how to run it again and the counts: no live lines, no durations
 xct --reporter json               # one JSON document of every run, in .xct/json/output.json
 xct --reporter default --reporter junit --output-file junit=reports/junit.xml   # the report, and JUnit XML in a file
+xct --reporter github-actions     # each failure as a GitHub Actions annotation; added on GitHub Actions on its own
 xct -u                            # rewrite the snapshots that do not match their reference (swift-snapshot-testing)
 xct --bail 1                      # stop once this many tests failed; no later run starts
 xct --retry 2                     # run a failed test again up to 2 times, instead of each run's retry
@@ -45,6 +46,11 @@ json=<path>` or `junit=<path>` names, creating its folder; then they say where t
   errors no test owns, snapshots, coverage and log.
 - `junit`: a `testsuite` per run and device, a `testcase` per test named `Target > Suite > test()` with its `failure`
   or `skipped`, and a `testcase` named by the run with a `failure` per error no test owns.
+
+`github-actions` writes each failure of a failed test, and each error no test owns, as an `::error` workflow command
+once all runs are done, so GitHub shows it on its line of the pull request: titled `[run · device] Target > Suite >
+test()`, its path relative to `GITHUB_WORKSPACE`, the hint xct has for it after the message. As vitest does, xct adds
+it to `default` when `GITHUB_ACTIONS` is `true` and the command line names no reporter.
 
 ## Snapshots
 

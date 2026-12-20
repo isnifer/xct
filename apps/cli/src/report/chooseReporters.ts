@@ -2,23 +2,31 @@ import * as Schema from 'effect/Schema'
 import DocumentReporter from './DocumentReporter'
 import HumanReporter from './HumanReporter'
 import type OutputFile from './OutputFile'
+import type Reporter from './Reporter'
 
 /**
- * The reporters the command line chose, each once: the human ones, `default` when it named none, and the documents, each
- * with the file `--output-file` gives it, null for its file under `.xct/`.
+ * The reporters the command line chose, each once, as vitest chooses them: when it named none, `default`, and
+ * `github-actions` on GitHub Actions. The documents come with the file `--output-file` gives them, null for their file
+ * under `.xct/`.
  */
 export default function chooseReporters(
-  reporters: ReadonlyArray<HumanReporter | DocumentReporter>,
+  reporters: ReadonlyArray<Reporter>,
   outputFiles: ReadonlyArray<OutputFile>,
+  onGitHubActions: boolean,
 ): {
   readonly human: ReadonlyArray<HumanReporter>
   readonly documents: ReadonlyArray<{
     readonly reporter: DocumentReporter
     readonly file: string | null
   }>
+  readonly githubActions: boolean
 } {
   const chosen = [
-    ...new Set<HumanReporter | DocumentReporter>(reporters.length === 0 ? ['default'] : reporters),
+    ...new Set<Reporter>(
+      reporters.length > 0
+        ? reporters
+        : ['default', ...(onGitHubActions ? (['github-actions'] as const) : [])],
+    ),
   ]
 
   return {
@@ -27,5 +35,6 @@ export default function chooseReporters(
       reporter,
       file: outputFiles.find(([kind]) => kind === reporter)?.[2] ?? null,
     })),
+    githubActions: chosen.includes('github-actions'),
   }
 }
