@@ -75,6 +75,7 @@ describe(Run, () => {
       tests: [failed],
       errors: [],
       snapshots: [],
+      coverage: null,
       log: '/work/test.log',
     } as const
 

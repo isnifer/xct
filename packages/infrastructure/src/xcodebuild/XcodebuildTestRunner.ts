@@ -3,6 +3,7 @@ import RunnerStopped from '@xct/application/responses/RunnerStopped'
 import type Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
 import Snapshot from '@xct/domain/value-objects/Snapshot'
+import TargetCoverage from '@xct/domain/value-objects/TargetCoverage'
 import * as Config from 'effect/Config'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
@@ -49,6 +50,9 @@ const decodeSchemaVersion = Schema.decodeEffect(XcresultSchemaVersion)
 const decodeAttachmentsManifest = Schema.decodeEffect(Schema.fromJsonString(AttachmentsManifest))
 const decodeTestResults = Schema.decodeEffect(Schema.fromJsonString(TestResults))
 const decodeEnumeration = Schema.decodeEffect(Schema.fromJsonString(TestEnumeration))
+const decodeCoverageReport = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ targets: Schema.Array(TargetCoverage) })),
+)
 const Timings = Schema.Record(Schema.String, Schema.Finite)
 const decodeTimings = Schema.decodeEffect(Schema.fromJsonString(Timings))
 const encodeTimings = Schema.encodeEffect(Schema.fromJsonString(Timings))
@@ -122,6 +126,7 @@ const XcodebuildTestRunner = Layer.effect(
               destination.argument,
               '-derivedDataPath',
               derivedData,
+              ...(request.coverage ? ['-enableCodeCoverage', 'YES'] : []),
               ...request.xcodebuildArgs,
             ]
             yield* fileSystem.remove(artifacts, { recursive: true, force: true })
@@ -162,6 +167,7 @@ const XcodebuildTestRunner = Layer.effect(
                   testDuration: Duration.zero,
                   tests: [],
                   snapshots: [],
+                  coverage: null,
                   errors: [],
                   log: buildLog,
                 }),
@@ -192,6 +198,7 @@ const XcodebuildTestRunner = Layer.effect(
                   testDuration: Duration.zero,
                   tests: [],
                   snapshots: [],
+                  coverage: null,
                   errors:
                     logErrors.length > 0
                       ? [...bundleErrors.filter(issue => !isExitCodeOnly(issue)), ...logErrors]
@@ -257,6 +264,7 @@ const XcodebuildTestRunner = Layer.effect(
                   testDuration: Duration.zero,
                   tests: [],
                   snapshots: [],
+                  coverage: null,
                   errors: listing.errors,
                   log: listing.log,
                 }),
@@ -409,6 +417,32 @@ const XcodebuildTestRunner = Layer.effect(
                       ),
                     )
                 : { tests: results, exportError: [] }
+              const coverage = request.coverage
+                ? yield* spawner
+                    .string(
+                      ChildProcess.make('xcrun', ['xccov', 'view', '--report', '--json', bundle]),
+                    )
+                    .pipe(
+                      Effect.flatMap(decodeCoverageReport),
+                      Effect.map(({ targets }) => ({
+                        targets: targets.map(measured =>
+                          TargetCoverage.make({ ...measured, name: measured.name.split('.')[0] }),
+                        ),
+                        coverageError: [],
+                      })),
+                      Effect.catch(error =>
+                        Effect.succeed({
+                          targets: null,
+                          coverageError: [
+                            Issue.make({
+                              message: `cannot read the line coverage of the tests: ${error.message}`,
+                              location: null,
+                            }),
+                          ],
+                        }),
+                      ),
+                    )
+                : { targets: null, coverageError: [] }
               const exitErrors = yield* Effect.forEach(
                 ended,
                 ({ status, log }) =>
@@ -453,7 +487,8 @@ const XcodebuildTestRunner = Layer.effect(
                         ]
                   }),
                 ),
-                errors: [...exportError, ...exitErrors.flat()],
+                coverage: coverage.targets,
+                errors: [...exportError, ...coverage.coverageError, ...exitErrors.flat()],
                 log: testLog,
               })
             })

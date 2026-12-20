@@ -3,6 +3,7 @@ import RunReport from '@xct/domain/entities/RunReport'
 import SimulatorCopyTaken from '@xct/domain/events/SimulatorCopyTaken'
 import SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import Destination from '@xct/domain/value-objects/Destination'
+import LineCoverage from '@xct/domain/value-objects/LineCoverage'
 import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import * as Context from 'effect/Context'
 import * as Deferred from 'effect/Deferred'
@@ -16,10 +17,10 @@ import type * as Scope from 'effect/Scope'
 import * as Stream from 'effect/Stream'
 import chooseSteps from '#application/config/chooseSteps'
 import type { Device } from '#application/config/chooseSteps'
+import type TestRun from '#application/config/TestRun'
 import NoFailedTestToRun from '#application/errors/NoFailedTestToRun'
 import NoScheme from '#application/errors/NoScheme'
 import type NothingToTest from '#application/errors/NothingToTest'
-import NotPortedYet from '#application/errors/NotPortedYet'
 import type SchemesUnreadable from '#application/errors/SchemesUnreadable'
 import SeveralSchemes from '#application/errors/SeveralSchemes'
 import type SimulatorModelMissing from '#application/errors/SimulatorModelMissing'
@@ -43,7 +44,7 @@ import RunEvents from '#application/services/RunEvents'
  * runs of a device one after another, each telling its attempts as they finish and ending in its report; the reports
  * come in the order of the configuration. A simulator is reserved for its lane until the caller's scope closes, so runs
  * again in that scope find it booted; a run with workers takes copies of it. What cannot run is refused before anything runs: a missing scheme, a missing simulator runtime or
- * model, and what xct does not do yet.
+ * model.
  */
 export default class RunTestsUseCase extends Context.Service<
   RunTestsUseCase,
@@ -60,7 +61,6 @@ export default class RunTestsUseCase extends Context.Service<
       | UnknownDevice
       | NothingToTest
       | NoFailedTestToRun
-      | NotPortedYet
       | SchemesUnreadable
       | NoScheme
       | SeveralSchemes
@@ -84,6 +84,7 @@ export default class RunTestsUseCase extends Context.Service<
       const runOne = Effect.fn('RunTestsUseCase.runOne')(function* (
         request: RunnerRequest,
         slowTestThreshold: Duration.Duration,
+        coverage: (typeof TestRun.Type)['coverage'],
         stop: Effect.Effect<'cancelled' | 'interrupted'>,
         bail: {
           readonly after: number
@@ -111,6 +112,7 @@ export default class RunTestsUseCase extends Context.Service<
             tests: [],
             errors: [],
             snapshots: [],
+            coverage: null,
             log: null,
           })
           yield* events.publishAll(recorded)
@@ -154,8 +156,10 @@ export default class RunTestsUseCase extends Context.Service<
                     tests,
                     errors,
                     snapshots,
+                    coverage: measured,
                     log,
                   }) => {
+                    const testTargets = new Set(tests.map(test => test.id.target))
                     const { report, events: recorded } = state.finish({
                       ending,
                       buildDuration,
@@ -163,6 +167,18 @@ export default class RunTestsUseCase extends Context.Service<
                       tests,
                       errors,
                       snapshots,
+                      coverage:
+                        measured === null
+                          ? null
+                          : LineCoverage.make({
+                              targets: measured
+                                .filter(target =>
+                                  coverage.targets === undefined
+                                    ? !testTargets.has(target.name)
+                                    : coverage.targets.includes(target.name),
+                                )
+                                .toSorted((a, b) => a.name.localeCompare(b.name)),
+                            }),
                       log,
                     })
                     return Effect.as(events.publishAll(recorded), report)
@@ -253,9 +269,6 @@ export default class RunTestsUseCase extends Context.Service<
             steps,
             ({ run, device, folder, filters, passesWithNoTests }, index) =>
               Effect.gen(function* () {
-                if (run.coverage.enabled) {
-                  return yield* new NotPortedYet({ feature: 'coverage' })
-                }
                 const runDirectory =
                   run.package === undefined ? directory : path.resolve(directory, run.package)
                 const container: XcodeContainer | null =
@@ -367,11 +380,13 @@ export default class RunTestsUseCase extends Context.Service<
                           passesWithNoTests,
                           updateSnapshots: request.updateSnapshots,
                           iteration,
+                          coverage: request.coverage || run.coverage.enabled,
                           xcodebuildArgs: [...run.xcodebuildArgs, ...request.xcodebuildArgs],
                           testEnvironment: run.testEnvironment,
                           rerun,
                         }),
                         Duration.millis(run.slowTestThreshold),
+                        run.coverage,
                         stopping,
                         bail,
                       )

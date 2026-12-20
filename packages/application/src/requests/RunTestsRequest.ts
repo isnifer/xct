@@ -23,6 +23,8 @@ export default class RunTestsRequest extends Schema.Class<
     repeat: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(2))),
     /** Passes over every chosen run, one after the other, to catch failures that depend on the tests before; null makes one. */
     iterations: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(2))),
+    /** Measure the line coverage of every run, also of the runs whose coverage is not enabled. */
+    coverage: Schema.Boolean,
     /** Only the tests that failed in the last runs, on the devices where they failed; filters narrow them further. */
     lastFailed: Schema.Boolean,
     /** A run that finds no tests passes instead of failing. */

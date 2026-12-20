@@ -11,6 +11,7 @@ const choice = {
   bail: 0,
   iterations: null,
   lastFailed: false,
+  coverage: false,
   passWithNoTests: false,
   updateSnapshots: false,
   filters: [],

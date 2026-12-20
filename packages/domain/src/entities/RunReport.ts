@@ -2,6 +2,7 @@ import type * as Brand from 'effect/Brand'
 import * as Duration from 'effect/Duration'
 import * as Schema from 'effect/Schema'
 import Issue from '#domain/value-objects/Issue'
+import LineCoverage from '#domain/value-objects/LineCoverage'
 import RunEnding from '#domain/value-objects/RunEnding'
 import type RunOutcome from '#domain/value-objects/RunOutcome'
 import Snapshot from '#domain/value-objects/Snapshot'
@@ -25,6 +26,8 @@ export default class RunReport extends Schema.Class<RunReport, Brand.Brand<'RunR
     errors: Schema.Array(Issue),
     /** What happened to each snapshot the tests compared. */
     snapshots: Schema.Array(Snapshot),
+    /** Null when the run measured none. */
+    coverage: Schema.NullOr(LineCoverage),
     passesWithNoTests: Schema.Boolean,
     /** The log of xcodebuild, which says what the results do not; none for a run `--bail` cancelled before it started. */
     log: Schema.NullOr(Schema.NonEmptyString),

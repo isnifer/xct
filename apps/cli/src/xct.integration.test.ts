@@ -15,6 +15,11 @@ const SAMPLE = `${import.meta.dirname}/../../../Fixtures/Sample`
 const APP = `${import.meta.dirname}/../../../Fixtures/App`
 const SNAPSHOTS = `${import.meta.dirname}/../../../Fixtures/Snapshots`
 const BUILD_AND_TEST_TIMEOUT = 600_000
+const coverageRowsOf = (stdout: string) =>
+  stdout
+    .split('\n')
+    .slice(stdout.split('\n').indexOf(' % Coverage report from xccov'))
+    .filter(line => line.includes(' | '))
 const isOff = Bun.env.XCT_INTEGRATION === undefined
 
 const xctIn = (directory: string, ...args: ReadonlyArray<string>) =>
@@ -582,6 +587,47 @@ describe('xct', () => {
         const { stdout, stderr, exitCode } = yield* xct('--last-failed', '--run', 'sample')
 
         expect([exitCode, stdout, stderr]).toStrictEqual([0, '', 'no failed test to run\n'])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'writes the line coverage of the code targets after the report of a run whose coverage is enabled',
+    () =>
+      Effect.gen(function* () {
+        const { stdout } = yield* xct('--run', 'covered')
+
+        expect(coverageRowsOf(stdout)).toStrictEqual([
+          'Target       | % Lines | Lines',
+          'All targets  |     100 | 1/1',
+          ' Sample      |     100 | 1/1',
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'writes the line coverage of only the targets coverage.targets names',
+    () =>
+      Effect.gen(function* () {
+        const { stdout } = yield* xct('--run', 'undercovered')
+
+        expect(coverageRowsOf(stdout).map(line => line.split('|')[0]?.trim())).toStrictEqual([
+          'Target',
+          'All targets',
+          'SampleTests',
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'measures line coverage with --coverage of a run whose coverage is not enabled',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--coverage', '--run', 'sample')
+
+        expect([exitCode, stdout.includes(' Sample      |     100 | 1/1')]).toStrictEqual([0, true])
       }),
     BUILD_AND_TEST_TIMEOUT,
   )

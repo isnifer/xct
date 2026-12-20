@@ -4,6 +4,7 @@ import type Issue from '@xct/domain/value-objects/Issue'
 import * as Duration from 'effect/Duration'
 import formatCounts from './formatCounts'
 import formatDuration from './formatDuration'
+import formatLineCoverage from './formatLineCoverage'
 import formatSnapshotCounts from './formatSnapshotCounts'
 import markOf from './markOf'
 
@@ -89,5 +90,6 @@ export default function formatRunReport(report: RunReport, directory: string): s
       'dim',
       `(build ${formatDuration(report.buildDuration)}, tests ${formatDuration(report.testDuration)})`,
     )}`,
+    ...formatLineCoverage(report.coverage),
   ].join('\n')
 }

@@ -9,6 +9,7 @@ import SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import TestAttempted from '@xct/domain/events/TestAttempted'
 import Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
+import TargetCoverage from '@xct/domain/value-objects/TargetCoverage'
 import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import TestId from '@xct/domain/value-objects/TestId'
 import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
@@ -23,7 +24,6 @@ import * as Stream from 'effect/Stream'
 import decodeXctConfig from '#application/config/decodeXctConfig'
 import NoFailedTestToRun from '#application/errors/NoFailedTestToRun'
 import NoScheme from '#application/errors/NoScheme'
-import NotPortedYet from '#application/errors/NotPortedYet'
 import SeveralSchemes from '#application/errors/SeveralSchemes'
 import LastFailedTests from '#application/ports/LastFailedTests'
 import SchemeCatalog from '#application/ports/SchemeCatalog'
@@ -55,6 +55,7 @@ const choice = (runs: ReadonlyArray<string> = []) =>
     repeat: null,
     iterations: null,
     lastFailed: false,
+    coverage: false,
     passWithNoTests: false,
     updateSnapshots: false,
     filters: [],
@@ -73,6 +74,7 @@ const unitOnMac = RunnerRequest.make({
   passesWithNoTests: false,
   updateSnapshots: false,
   iteration: null,
+  coverage: false,
   xcodebuildArgs: [],
   testEnvironment: {},
   rerun: null,
@@ -109,6 +111,7 @@ const stopped = RunnerStopped.make({
   tests: results,
   errors: [],
   snapshots: [],
+  coverage: null,
   log: '/caches/unit-mac/test.log',
 })
 const unitReport = RunReport.make({
@@ -119,6 +122,7 @@ const unitReport = RunReport.make({
   passesWithNoTests: false,
   iteration: null,
   ...stopped,
+  coverage: null,
 })
 
 const runTests = (
@@ -661,6 +665,7 @@ describe(RunTestsUseCase, () => {
             repeat: null,
             iterations: null,
             lastFailed: false,
+            coverage: false,
             passWithNoTests: true,
             updateSnapshots: false,
             filters: [],
@@ -714,21 +719,58 @@ describe(RunTestsUseCase, () => {
       }),
   )
 
-  it.effect('refuses coverage, which it does not do yet, before anything runs', () =>
-    Effect.gen(function* () {
-      const { ran, handed } = runTests([stopped], {
-        config: {
-          ...ONE_RUN,
-          runs: [
-            ...ONE_RUN.runs,
-            { name: 'other', scheme: 'Sample', devices: ['mac'], coverage: { enabled: true } },
-          ],
-        },
-      })
+  it.effect.each([
+    { coverage: { enabled: true }, flag: false, measured: ['Sample'] },
+    {
+      coverage: { enabled: true, targets: ['SampleTests'] },
+      flag: false,
+      measured: ['SampleTests'],
+    },
+    { coverage: {}, flag: true, measured: ['Sample'] },
+  ])(
+    'measures the line coverage of the code targets, or of the ones coverage.targets names: $measured with $coverage and --coverage $flag',
+    ({ coverage, flag, measured }) =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([], {
+          config: {
+            macs: { mac: {} },
+            runs: [{ name: 'unit', scheme: 'Sample', devices: ['mac'], coverage }],
+          },
+          request: RunTestsRequest.make({ ...choice(), coverage: flag }),
+          runner: () =>
+            Stream.make(
+              RunnerStopped.make({
+                ...stopped,
+                coverage: [
+                  TargetCoverage.make({
+                    name: 'SampleTests',
+                    coveredLines: 23,
+                    executableLines: 35,
+                  }),
+                  TargetCoverage.make({ name: 'Sample', coveredLines: 1, executableLines: 1 }),
+                ],
+              }),
+            ),
+        })
 
-      expect([yield* Effect.flip(ran), handed]).toStrictEqual([
-        new NotPortedYet({ feature: 'coverage' }),
-        [],
+        const [report] = yield* ran
+
+        expect([
+          handed.map(request => request.coverage),
+          report?.coverage?.targets.map(target => target.name),
+        ]).toStrictEqual([[true], measured])
+      }),
+  )
+
+  it.effect('measures no line coverage when neither the run nor --coverage asks for it', () =>
+    Effect.gen(function* () {
+      const { ran, handed } = runTests([stopped])
+
+      const [report] = yield* ran
+
+      expect([handed.map(request => request.coverage), report?.coverage]).toStrictEqual([
+        [false],
+        null,
       ])
     }),
   )

@@ -5,6 +5,7 @@ import * as Schema from 'effect/Schema'
 import RunFinished from '#domain/events/RunFinished'
 import TestAttempted from '#domain/events/TestAttempted'
 import type Issue from '#domain/value-objects/Issue'
+import type LineCoverage from '#domain/value-objects/LineCoverage'
 import type RunEnding from '#domain/value-objects/RunEnding'
 import type Snapshot from '#domain/value-objects/Snapshot'
 import TestAttempt from '#domain/value-objects/TestAttempt'
@@ -46,6 +47,7 @@ export default class Run extends Schema.Class<Run, Brand.Brand<'Run'>>('Run')({
     readonly tests: ReadonlyArray<TestResult>
     readonly errors: ReadonlyArray<Issue>
     readonly snapshots: ReadonlyArray<Snapshot>
+    readonly coverage: LineCoverage | null
     readonly log: string | null
   }): { readonly report: RunReport; readonly events: ReadonlyArray<RunFinished> } {
     const report = RunReport.make({

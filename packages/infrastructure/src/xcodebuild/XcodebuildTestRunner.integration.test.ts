@@ -6,6 +6,7 @@ import RunnerStopped from '@xct/application/responses/RunnerStopped'
 import Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
 import SourceLocation from '@xct/domain/value-objects/SourceLocation'
+import TargetCoverage from '@xct/domain/value-objects/TargetCoverage'
 import TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import * as ConfigProvider from 'effect/ConfigProvider'
 import * as Deferred from 'effect/Deferred'
@@ -42,6 +43,7 @@ const runFixture = (
     workers = 1,
     updateSnapshots = false,
     ci = null,
+    coverage = false,
   }: {
     testEnvironment?: Record<string, string>
     rerun?: RunnerRequest['rerun']
@@ -55,6 +57,7 @@ const runFixture = (
     workers?: number
     updateSnapshots?: boolean
     ci?: string | null
+    coverage?: boolean
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -117,6 +120,7 @@ const runFixture = (
             updateSnapshots,
             passesWithNoTests: false,
             iteration,
+            coverage,
             testEnvironment,
             rerun,
           }),
@@ -145,6 +149,36 @@ const runFixture = (
 layer(BunServices.layer, { excludeTestServices: true })(
   'XcodebuildTestRunner on the fixtures',
   it => {
+    it.effect.skipIf(isOff)(
+      'measures the line coverage of every target the tests ran, test targets included, by the target names',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', { coverage: true })
+
+          expect([
+            stopped.errors,
+            stopped.coverage?.map(target => target.name),
+            stopped.coverage?.find(target => target.name === 'Sample'),
+          ]).toStrictEqual([
+            [],
+            ['Sample', 'SampleTests'],
+            TargetCoverage.make({ name: 'Sample', coveredLines: 1, executableLines: 1 }),
+          ])
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
+    it.effect.skipIf(isOff)(
+      'measures no line coverage unless the request asks for it',
+      () =>
+        Effect.gen(function* () {
+          const { stopped } = yield* runFixture('Sample', 'Sample', { filters: ['testAdds'] })
+
+          expect(stopped.coverage).toBeNull()
+        }),
+      BUILD_AND_TEST_TIMEOUT,
+    )
+
     it.effect.skipIf(isOff)(
       'reports each attempt of the Sample package as it finishes, then the results of the result bundle',
       () =>

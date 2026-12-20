@@ -3,8 +3,10 @@ import { describe, expect, it } from '@effect/vitest'
 import RunReport from '@xct/domain/entities/RunReport'
 import TestResult from '@xct/domain/entities/TestResult'
 import Issue from '@xct/domain/value-objects/Issue'
+import LineCoverage from '@xct/domain/value-objects/LineCoverage'
 import Snapshot from '@xct/domain/value-objects/Snapshot'
 import SourceLocation from '@xct/domain/value-objects/SourceLocation'
+import TargetCoverage from '@xct/domain/value-objects/TargetCoverage'
 import TestId from '@xct/domain/value-objects/TestId'
 import * as Duration from 'effect/Duration'
 import formatRunReport from './formatRunReport'
@@ -22,6 +24,7 @@ const run = {
   tests: [],
   errors: [],
   snapshots: [],
+  coverage: null,
   passesWithNoTests: false,
   iteration: null,
 } as const
@@ -65,6 +68,42 @@ describe(formatRunReport, () => {
         '',
         ' Tests     1 passed | 1 expected fail | 1 skipped (3)',
         ' Duration  13.25s (build 12.40s, tests 850ms)',
+      ].join('\n'),
+    )
+  })
+
+  it('writes the line coverage of all the measured targets and of each, as vitest writes its coverage report', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          tests: [test('ArithmeticTests/testAdds()')],
+          coverage: LineCoverage.make({
+            targets: [
+              TargetCoverage.make({ name: 'Sample', coveredLines: 1, executableLines: 1 }),
+              TargetCoverage.make({ name: 'SampleKit', coveredLines: 2, executableLines: 3 }),
+              TargetCoverage.make({ name: 'Generated', coveredLines: 0, executableLines: 0 }),
+            ],
+          }),
+        }),
+      ),
+    ).toBe(
+      [
+        '',
+        '✓ unit · mac · Sample · platform=macOS',
+        '',
+        ' Tests     1 passed (1)',
+        ' Duration  13.25s (build 12.40s, tests 850ms)',
+        '',
+        ' % Coverage report from xccov',
+        '-------------|---------|-------',
+        'Target       | % Lines | Lines',
+        '-------------|---------|-------',
+        'All targets  |      75 | 3/4',
+        ' Sample      |     100 | 1/1',
+        ' SampleKit   |   66.66 | 2/3',
+        ' Generated   |     100 | 0/0',
+        '-------------|---------|-------',
       ].join('\n'),
     )
   })

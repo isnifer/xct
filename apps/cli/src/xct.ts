@@ -6,7 +6,6 @@ import defineConfig from '@xct/application/config/defineConfig'
 import type NoScheme from '@xct/application/errors/NoScheme'
 import type NotASimulatorDevice from '@xct/application/errors/NotASimulatorDevice'
 import type NothingToTest from '@xct/application/errors/NothingToTest'
-import type NotPortedYet from '@xct/application/errors/NotPortedYet'
 import type SchemesUnreadable from '@xct/application/errors/SchemesUnreadable'
 import type SeveralSchemes from '@xct/application/errors/SeveralSchemes'
 import type SimulatorModelMissing from '@xct/application/errors/SimulatorModelMissing'
@@ -132,7 +131,6 @@ const refuse = (
     | SeveralSchemes
     | SimulatorRuntimeMissing
     | SimulatorModelMissing
-    | NotPortedYet
     | NotASimulatorDevice,
 ) =>
   Match.valueTags(error, {
@@ -181,8 +179,6 @@ const refuse = (
       new RunRefused({
         reason: `no ${platform}${os === null ? '' : ` ${os}`} runtime has the model "${model}"; set model to one of: ${models.join(', ')}`,
       }),
-    NotPortedYet: ({ feature }) =>
-      new RunRefused({ reason: `${feature} is not ported to the TypeScript xct yet` }),
     NotASimulatorDevice: ({ device, simulators }) =>
       new RunRefused({
         reason: `"${device}" is not a simulator device of xct.config.ts; simulators: ${simulators.join(', ') || 'none'}`,
@@ -281,6 +277,7 @@ const watch = Command.make(
       repeat: null,
       iterations: null,
       lastFailed: false,
+      coverage: false,
       passWithNoTests,
       updateSnapshots: false,
       filters,
@@ -516,6 +513,12 @@ const xct = Command.make(
       Flag.map(Option.getOrNull),
       Flag.withSchema(RunTestsRequest.fields.iterations),
     ),
+    coverage: Flag.Boolean('coverage').pipe(
+      Flag.withDescription(
+        'Measure line coverage of every run, also of the runs whose coverage is not enabled.',
+      ),
+      Flag.withDefault(false),
+    ),
     lastFailed: Flag.Boolean('last-failed').pipe(
       Flag.withDescription(
         'Run only the tests that failed in the last runs, on the devices where they failed.',
@@ -541,6 +544,7 @@ const xct = Command.make(
     retry,
     repeat,
     iterations,
+    coverage,
     lastFailed,
     update,
   }) {
@@ -557,6 +561,7 @@ const xct = Command.make(
           repeat,
           iterations,
           lastFailed,
+          coverage,
           passWithNoTests,
           updateSnapshots: update,
           filters,

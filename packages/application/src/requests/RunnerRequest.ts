@@ -29,6 +29,8 @@ export default class RunnerRequest extends Schema.Class<
   /** Snapshot tests rewrite the references they no longer match. */
   updateSnapshots: Schema.Boolean,
   iteration: Schema.NullOr(Count),
+  /** Measure the line coverage of the tests. */
+  coverage: Schema.Boolean,
   /** Arguments xcodebuild takes as they are, when it builds and when it tests. */
   xcodebuildArgs: Schema.Array(Schema.String),
   /** Variables the tests read from their environment. */

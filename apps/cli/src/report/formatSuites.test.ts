@@ -40,6 +40,7 @@ describe(formatSuites, () => {
             ],
             errors: [],
             snapshots: [],
+            coverage: null,
             passesWithNoTests: false,
             iteration: null,
             log: '/caches/sample-mac/test.log',

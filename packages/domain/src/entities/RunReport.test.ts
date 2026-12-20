@@ -34,6 +34,7 @@ const report = {
   testDuration: Duration.seconds(3),
   iteration: null,
   snapshots: [],
+  coverage: null,
   log: '/work/test.log',
 }
 
