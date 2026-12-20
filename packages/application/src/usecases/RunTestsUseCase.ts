@@ -1,27 +1,23 @@
 import Run from '@xct/domain/entities/Run'
 import RunReport from '@xct/domain/entities/RunReport'
-import SimulatorCopyTaken from '@xct/domain/events/SimulatorCopyTaken'
-import SimulatorReserved from '@xct/domain/events/SimulatorReserved'
-import Destination from '@xct/domain/value-objects/Destination'
 import LineCoverage from '@xct/domain/value-objects/LineCoverage'
-import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import * as Context from 'effect/Context'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
-import * as Path from 'effect/Path'
+import type * as Path from 'effect/Path'
 import * as Ref from 'effect/Ref'
 import type * as Scope from 'effect/Scope'
 import * as Stream from 'effect/Stream'
 import chooseSteps from '#application/config/chooseSteps'
-import type { Device } from '#application/config/chooseSteps'
+import locateRun from '#application/config/locateRun'
 import NoFailedTestToRun from '#application/errors/NoFailedTestToRun'
-import NoScheme from '#application/errors/NoScheme'
+import type NoScheme from '#application/errors/NoScheme'
 import type NothingToTest from '#application/errors/NothingToTest'
 import type SchemesUnreadable from '#application/errors/SchemesUnreadable'
-import SeveralSchemes from '#application/errors/SeveralSchemes'
+import type SeveralSchemes from '#application/errors/SeveralSchemes'
 import type SimulatorModelMissing from '#application/errors/SimulatorModelMissing'
 import type SimulatorRuntimeMissing from '#application/errors/SimulatorRuntimeMissing'
 import type UnknownDevice from '#application/errors/UnknownDevice'
@@ -30,12 +26,13 @@ import type XctConfigInvalid from '#application/errors/XctConfigInvalid'
 import type XctConfigNotFound from '#application/errors/XctConfigNotFound'
 import type XctConfigUnreadable from '#application/errors/XctConfigUnreadable'
 import LastFailedTests from '#application/ports/LastFailedTests'
-import SchemeCatalog from '#application/ports/SchemeCatalog'
-import SimulatorPool from '#application/ports/SimulatorPool'
+import type SchemeCatalog from '#application/ports/SchemeCatalog'
+import type SimulatorPool from '#application/ports/SimulatorPool'
 import TestRunner from '#application/ports/TestRunner'
 import XctConfigSource from '#application/ports/XctConfigSource'
 import RunnerRequest from '#application/requests/RunnerRequest'
 import type RunTestsRequest from '#application/requests/RunTestsRequest'
+import reserveDestination from '#application/services/reserveDestination'
 import RunEvents from '#application/services/RunEvents'
 
 /**
@@ -75,10 +72,10 @@ export default class RunTestsUseCase extends Context.Service<
       const configSource = yield* XctConfigSource
       const runner = yield* TestRunner
       const events = yield* RunEvents
-      const path = yield* Path.Path
-      const schemeCatalog = yield* SchemeCatalog
-      const simulators = yield* SimulatorPool
       const lastFailedTests = yield* LastFailedTests
+      const services = yield* Effect.context<
+        Path.Path | SchemeCatalog | SimulatorPool | RunEvents
+      >()
 
       const runOne = Effect.fn('RunTestsUseCase.runOne')(function* (
         request: RunnerRequest,
@@ -195,41 +192,6 @@ export default class RunTestsUseCase extends Context.Service<
           : yield* Effect.die('the test runner ended without saying how it stopped')
       })
 
-      /** The next destination of a device: a Mac and a physical device have one, a simulator gives a copy each time. */
-      const reserveDestination = Effect.fn('RunTestsUseCase.reserveDestination')(function* (
-        device: Device,
-        taken: Array<string>,
-      ) {
-        if (device.kind === 'mac') {
-          return Destination.make({ argument: 'platform=macOS', label: 'macOS' })
-        }
-        if (device.kind === 'physical') {
-          return Destination.make({
-            argument: `id=${device.udid}`,
-            label: `physical ${device.platform} device`,
-          })
-        }
-        const reserved = yield* simulators.reserve(device, taken)
-        yield* events.publishAll([
-          ...(reserved.copyOf !== null && taken.length === 0
-            ? [
-                SimulatorCopyTaken.make({
-                  device: device.name,
-                  simulator: reserved.copyOf,
-                  copy: reserved.name,
-                }),
-              ]
-            : []),
-          SimulatorReserved.make({
-            device: device.name,
-            simulator: reserved.name,
-            worker: taken.length + 1,
-          }),
-        ])
-        taken.push(reserved.udid)
-        return reserved.destination
-      })
-
       return RunTestsUseCase.of({
         execute: Effect.fn('RunTestsUseCase.execute')(function* (
           request: RunTestsRequest,
@@ -264,6 +226,7 @@ export default class RunTestsUseCase extends Context.Service<
                   passesWithNoTests: true,
                 }
               }),
+            { concurrency: 1 },
           )
           const steps = request.lastFailed ? chosen.filter(step => step.filters.length > 0) : chosen
           if (steps.length === 0) {
@@ -272,42 +235,20 @@ export default class RunTestsUseCase extends Context.Service<
           const planned = yield* Effect.forEach(
             steps,
             ({ run, device, folder, filters, passesWithNoTests }, index) =>
-              Effect.gen(function* () {
-                const runDirectory =
-                  run.package === undefined ? directory : path.resolve(directory, run.package)
-                const container: XcodeContainer | null =
-                  run.project === undefined
-                    ? run.workspace === undefined
-                      ? null
-                      : { _tag: 'Workspace', path: path.resolve(directory, run.workspace) }
-                    : { _tag: 'Project', path: path.resolve(directory, run.project) }
-                const schemes =
-                  run.scheme === undefined ? yield* schemeCatalog.list(runDirectory, container) : []
-                const packageSchemes = schemes.filter(scheme => scheme.endsWith('-Package'))
-                const scheme =
-                  run.scheme
-                  ?? (schemes.length === 1
-                    ? schemes[0]
-                    : packageSchemes.length === 1
-                      ? packageSchemes[0]
-                      : undefined)
-
-                return scheme === undefined
-                  ? yield* schemes.length === 0
-                      ? new NoScheme({ run: run.name, directory: runDirectory })
-                      : new SeveralSchemes({ run: run.name, schemes })
-                  : {
-                      index,
-                      run,
-                      device,
-                      folder,
-                      filters,
-                      passesWithNoTests,
-                      scheme,
-                      runDirectory,
-                      container,
-                    }
-              }),
+              Effect.map(
+                locateRun(run, directory).pipe(Effect.provideContext(services)),
+                ({ scheme, directory: runDirectory, container }) => ({
+                  index,
+                  run,
+                  device,
+                  folder,
+                  filters,
+                  passesWithNoTests,
+                  scheme,
+                  runDirectory,
+                  container,
+                }),
+              ),
             { concurrency: 1 },
           )
           const lanes = [...Map.groupBy(planned, step => step.device.name).values()]
@@ -332,7 +273,9 @@ export default class RunTestsUseCase extends Context.Service<
               Effect.gen(function* () {
                 const taken: Array<string> = []
                 const [first] = lane
-                const own = yield* reserveDestination(first.device, taken)
+                const own = yield* reserveDestination(first.device, taken).pipe(
+                  Effect.provideContext(services),
+                )
                 return { lane, taken, destinations: [own] }
               }),
             { concurrency: 1 },
@@ -361,7 +304,11 @@ export default class RunTestsUseCase extends Context.Service<
                           ? run.workers
                           : 1
                       while (destinations.length < needed) {
-                        destinations.push(yield* reserveDestination(device, taken))
+                        destinations.push(
+                          yield* reserveDestination(device, taken).pipe(
+                            Effect.provideContext(services),
+                          ),
+                        )
                       }
                       const [own, ...workers] = destinations
                       const retries = request.retry ?? run.retry

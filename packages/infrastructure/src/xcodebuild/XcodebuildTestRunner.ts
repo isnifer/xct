@@ -1,5 +1,7 @@
 import TestRunner from '@xct/application/ports/TestRunner'
+import type RunnerRequest from '@xct/application/requests/RunnerRequest'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
+import TestsListed from '@xct/application/responses/TestsListed'
 import type Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
 import Snapshot from '@xct/domain/value-objects/Snapshot'
@@ -99,163 +101,215 @@ const XcodebuildTestRunner = Layer.effect(
       }
     })
 
+    /** The run's emptied folder of artifacts, a build folder no other run uses meanwhile, and the arguments that say what xcodebuild builds and tests on a destination. */
+    const prepare = Effect.fn('XcodebuildTestRunner.prepare')(function* (request: RunnerRequest) {
+      const project = `${artifactsRoot.directory}/${projectArtifactsFolder(request.root)}`
+      const artifacts = `${project}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
+      const derivedData = yield* takeBuildFolder(project)
+      yield* fileSystem.remove(artifacts, { recursive: true, force: true })
+      yield* fileSystem.makeDirectory(artifacts, { recursive: true })
+      return {
+        project,
+        artifacts,
+        target: (destination: Destination) => [
+          ...(request.container === null
+            ? []
+            : Match.valueTags(request.container, {
+                Project: ({ path }) => ['-project', path],
+                Workspace: ({ path }) => ['-workspace', path],
+              })),
+          '-scheme',
+          request.scheme,
+          '-destination',
+          destination.argument,
+          '-derivedDataPath',
+          derivedData,
+          ...(request.coverage ? ['-enableCodeCoverage', 'YES'] : []),
+          ...request.xcodebuildArgs,
+        ],
+      }
+    })
+
+    /** Builds for testing on the first destination, taking turns with the other builds: how long it took, and how the runner stops when the build failed or a stop came meanwhile. */
+    const buildForTesting = Effect.fn('XcodebuildTestRunner.buildForTesting')(function* (
+      request: RunnerRequest,
+      artifacts: string,
+      target: (destination: Destination) => ReadonlyArray<string>,
+      stopRequested: Deferred.Deferred<'cancelled' | 'interrupted'>,
+    ) {
+      const buildBundle = `${artifacts}/build.xcresult`
+      const buildLog = `${artifacts}/build.log`
+      const [buildDuration, buildStatus] = yield* buildTurn.withPermit(
+        Effect.gen(function* () {
+          const build = yield* startXcodebuild({
+            arguments: [
+              'build-for-testing',
+              ...target(request.destinations[0]),
+              '-resultBundlePath',
+              buildBundle,
+            ],
+            directory: request.directory,
+            log: buildLog,
+            testEnvironment: {},
+          })
+          const interruptingBuild = yield* Deferred.await(stopRequested).pipe(
+            Effect.andThen(build.interrupt),
+            Effect.forkScoped,
+          )
+          const built = yield* Effect.timed(build.exitStatus)
+          yield* Fiber.interrupt(interruptingBuild)
+          return built
+        }),
+      )
+      if (yield* Deferred.isDone(stopRequested)) {
+        return {
+          buildDuration,
+          stopped: RunnerStopped.make({
+            ending: yield* Deferred.await(stopRequested),
+            buildDuration,
+            testDuration: Duration.zero,
+            tests: [],
+            snapshots: [],
+            coverage: null,
+            errors: [],
+            log: buildLog,
+          }),
+        }
+      }
+      if (
+        Match.valueTags(buildStatus, {
+          Exited: ({ code }) => code !== 0,
+          Signaled: () => true,
+        })
+      ) {
+        const bundleErrors = (yield* fileSystem.exists(buildBundle))
+          ? yield* decodeBuildErrors(
+              yield* spawner.string(
+                ChildProcess.make('xcrun', [
+                  'xcresulttool',
+                  'get',
+                  'build-results',
+                  '--path',
+                  buildBundle,
+                ]),
+              ),
+            )
+          : []
+        const logErrors = findLogErrors(yield* fileSystem.readFileString(buildLog))
+        return {
+          buildDuration,
+          stopped: RunnerStopped.make({
+            ending: 'buildFailed',
+            buildDuration,
+            testDuration: Duration.zero,
+            tests: [],
+            snapshots: [],
+            coverage: null,
+            errors:
+              logErrors.length > 0
+                ? [...bundleErrors.filter(issue => !isExitCodeOnly(issue)), ...logErrors]
+                : bundleErrors,
+            log: buildLog,
+          }),
+        }
+      }
+      return { buildDuration, stopped: null }
+    })
+
+    /** The built tests xcodebuild lists on the first destination, those a filter of the request matches, and what went wrong while it listed them. */
+    const enumerateTests = Effect.fn('XcodebuildTestRunner.enumerateTests')(function* (
+      request: RunnerRequest,
+      artifacts: string,
+      target: (destination: Destination) => ReadonlyArray<string>,
+    ) {
+      const output = `${artifacts}/tests.json`
+      const log = `${artifacts}/enumerate-tests.log`
+      const listed = yield* startXcodebuild({
+        arguments: [
+          'test-without-building',
+          ...target(request.destinations[0]),
+          '-enumerate-tests',
+          '-test-enumeration-format',
+          'json',
+          '-test-enumeration-output-path',
+          output,
+        ],
+        directory: request.directory,
+        log,
+        testEnvironment: request.testEnvironment,
+      })
+      const status = yield* listed.exitStatus
+      const enumeration = Match.valueTags(status, {
+        Exited: ({ code }) => code === 0,
+        Signaled: () => false,
+      })
+        ? yield* decodeEnumeration(yield* fileSystem.readFileString(output))
+        : null
+      const errors =
+        enumeration === null
+          ? explainTestRunExit(status, [], yield* fileSystem.readFileString(log))
+          : (enumeration.errors ?? []).map(message => Issue.make({ message, location: null }))
+      const identifiers = enumeration === null ? [] : listTestIdentifiers(enumeration)
+      return {
+        log,
+        errors,
+        selected:
+          request.filters.length === 0
+            ? identifiers
+            : identifiers.filter(identifier =>
+                request.filters.some(filter => identifier.includes(filter)),
+              ),
+      }
+    })
+
     return TestRunner.of({
+      list: request =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { artifacts, target } = yield* prepare(request)
+            const { buildDuration, stopped } = yield* buildForTesting(
+              request,
+              artifacts,
+              target,
+              yield* Deferred.make<'cancelled' | 'interrupted'>(),
+            )
+            if (stopped !== null) {
+              return stopped
+            }
+            const { log, errors, selected } = yield* enumerateTests(request, artifacts, target)
+            return TestsListed.make({ buildDuration, identifiers: selected, errors, log })
+          }),
+        ).pipe(Effect.provideContext(services), Effect.orDie),
       run: (request, stop) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const project = `${artifactsRoot.directory}/${projectArtifactsFolder(request.root)}`
-            const artifacts = `${project}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
-            const buildBundle = `${artifacts}/build.xcresult`
-            const buildLog = `${artifacts}/build.log`
+            const { project, artifacts, target } = yield* prepare(request)
             const bundle = `${artifacts}/test.xcresult`
             const testLog = `${artifacts}/test.log`
             const attachments = `${artifacts}/attachments`
             const timingsFile = `${project}/timings/${request.folder}.json`
-            const derivedData = yield* takeBuildFolder(project)
             const [own] = request.destinations
-            const target = (destination: Destination) => [
-              ...(request.container === null
-                ? []
-                : Match.valueTags(request.container, {
-                    Project: ({ path }) => ['-project', path],
-                    Workspace: ({ path }) => ['-workspace', path],
-                  })),
-              '-scheme',
-              request.scheme,
-              '-destination',
-              destination.argument,
-              '-derivedDataPath',
-              derivedData,
-              ...(request.coverage ? ['-enableCodeCoverage', 'YES'] : []),
-              ...request.xcodebuildArgs,
-            ]
-            yield* fileSystem.remove(artifacts, { recursive: true, force: true })
-            yield* fileSystem.makeDirectory(artifacts, { recursive: true })
             const stopRequested = yield* Deferred.make<Effect.Success<typeof stop>>()
             yield* stop.pipe(
               Effect.flatMap(ending => Deferred.succeed(stopRequested, ending)),
               Effect.forkScoped,
             )
 
-            const [buildDuration, buildStatus] = yield* buildTurn.withPermit(
-              Effect.gen(function* () {
-                const build = yield* startXcodebuild({
-                  arguments: [
-                    'build-for-testing',
-                    ...target(own),
-                    '-resultBundlePath',
-                    buildBundle,
-                  ],
-                  directory: request.directory,
-                  log: buildLog,
-                  testEnvironment: {},
-                })
-                const interruptingBuild = yield* Deferred.await(stopRequested).pipe(
-                  Effect.andThen(build.interrupt),
-                  Effect.forkScoped,
-                )
-                const built = yield* Effect.timed(build.exitStatus)
-                yield* Fiber.interrupt(interruptingBuild)
-                return built
-              }),
+            const { buildDuration, stopped: buildStopped } = yield* buildForTesting(
+              request,
+              artifacts,
+              target,
+              stopRequested,
             )
-            if (yield* Deferred.isDone(stopRequested)) {
-              return Stream.make(
-                RunnerStopped.make({
-                  ending: yield* Deferred.await(stopRequested),
-                  buildDuration,
-                  testDuration: Duration.zero,
-                  tests: [],
-                  snapshots: [],
-                  coverage: null,
-                  errors: [],
-                  log: buildLog,
-                }),
-              )
-            }
-            if (
-              Match.valueTags(buildStatus, {
-                Exited: ({ code }) => code !== 0,
-                Signaled: () => true,
-              })
-            ) {
-              const bundleErrors = yield* decodeBuildErrors(
-                yield* spawner.string(
-                  ChildProcess.make('xcrun', [
-                    'xcresulttool',
-                    'get',
-                    'build-results',
-                    '--path',
-                    buildBundle,
-                  ]),
-                ),
-              )
-              const logErrors = findLogErrors(yield* fileSystem.readFileString(buildLog))
-              return Stream.make(
-                RunnerStopped.make({
-                  ending: 'buildFailed',
-                  buildDuration,
-                  testDuration: Duration.zero,
-                  tests: [],
-                  snapshots: [],
-                  coverage: null,
-                  errors:
-                    logErrors.length > 0
-                      ? [...bundleErrors.filter(issue => !isExitCodeOnly(issue)), ...logErrors]
-                      : bundleErrors,
-                  log: buildLog,
-                }),
-              )
+            if (buildStopped !== null) {
+              return Stream.make(buildStopped)
             }
 
             const timings = (yield* fileSystem.exists(timingsFile))
               ? yield* decodeTimings(yield* fileSystem.readFileString(timingsFile))
               : {}
             const listsTests = request.filters.length > 0 || request.destinations.length > 1
-            const listing = listsTests
-              ? yield* Effect.gen(function* () {
-                  const output = `${artifacts}/tests.json`
-                  const log = `${artifacts}/enumerate-tests.log`
-                  const listed = yield* startXcodebuild({
-                    arguments: [
-                      'test-without-building',
-                      ...target(own),
-                      '-enumerate-tests',
-                      '-test-enumeration-format',
-                      'json',
-                      '-test-enumeration-output-path',
-                      output,
-                    ],
-                    directory: request.directory,
-                    log,
-                    testEnvironment: request.testEnvironment,
-                  })
-                  const status = yield* listed.exitStatus
-                  const enumeration = Match.valueTags(status, {
-                    Exited: ({ code }) => code === 0,
-                    Signaled: () => false,
-                  })
-                    ? yield* decodeEnumeration(yield* fileSystem.readFileString(output))
-                    : null
-                  const errors =
-                    enumeration === null
-                      ? explainTestRunExit(status, [], yield* fileSystem.readFileString(log))
-                      : (enumeration.errors ?? []).map(message =>
-                          Issue.make({ message, location: null }),
-                        )
-                  const identifiers = enumeration === null ? [] : listTestIdentifiers(enumeration)
-                  return {
-                    log,
-                    errors,
-                    selected:
-                      request.filters.length === 0
-                        ? identifiers
-                        : identifiers.filter(identifier =>
-                            request.filters.some(filter => identifier.includes(filter)),
-                          ),
-                  }
-                })
-              : null
+            const listing = listsTests ? yield* enumerateTests(request, artifacts, target) : null
             if (listing !== null && (listing.errors.length > 0 || listing.selected.length === 0)) {
               return Stream.make(
                 RunnerStopped.make({

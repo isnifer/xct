@@ -942,6 +942,86 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'lists with xct list the identifiers of the chosen run, one per line, and says on standard error what it does',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, stderr, exitCode } = yield* xct('list', '--run', 'sample')
+
+        expect([exitCode, stdout, stderr]).toStrictEqual([
+          0,
+          [
+            'SampleTests/Addition/Nested/addsNegative()',
+            'SampleTests/Addition/addsArguments(value:)',
+            'SampleTests/Addition/addsZero()',
+            'SampleTests/Addition/disabled()',
+            'SampleTests/Addition/failsOnPurpose()',
+            'SampleTests/ArithmeticTests/testAdds()',
+            'SampleTests/ArithmeticTests/testFailsOnPurpose()',
+            'SampleTests/ArithmeticTests/testSkips()',
+            'SampleTests/ArithmeticTests/testTakesTime()',
+            'SampleTests/FlakyTests/testPassesOnRetry()',
+            '',
+          ].join('\n'),
+          'building each chosen run to list its tests…\n',
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'keeps with xct list only the identifiers a filter matches, on the device --device names',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct(
+          'list',
+          '--run',
+          'sample',
+          '--device',
+          'mac',
+          'ArithmeticTests/test',
+        )
+
+        expect([exitCode, stdout.split('\n')]).toStrictEqual([
+          0,
+          [
+            'SampleTests/ArithmeticTests/testAdds()',
+            'SampleTests/ArithmeticTests/testFailsOnPurpose()',
+            'SampleTests/ArithmeticTests/testSkips()',
+            'SampleTests/ArithmeticTests/testTakesTime()',
+            '',
+          ],
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'reports a build that refuses an argument after -- as a failed build, when it lists and when it runs, and exits with 2',
+    () =>
+      Effect.gen(function* () {
+        const outcomes = yield* Effect.forEach(
+          [['list'], []],
+          command =>
+            Effect.map(
+              xct(...command, '--run', 'sample', '--', '-notAnOption'),
+              ({ stdout, stderr, exitCode }) => [
+                exitCode,
+                `${stdout}${stderr}`.includes('BUILD FAILED sample · mac'),
+                `${stdout}${stderr}`.includes(" × invalid option '-notAnOption'"),
+              ],
+            ),
+          { concurrency: 1 },
+        )
+
+        expect(outcomes).toStrictEqual([
+          [2, true, true],
+          [2, true, true],
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'refuses an --output-file of another kind or of a reporter not chosen, and exits with 1',
     () =>
       Effect.gen(function* () {

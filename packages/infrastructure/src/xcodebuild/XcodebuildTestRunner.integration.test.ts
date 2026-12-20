@@ -553,12 +553,15 @@ layer(BunServices.layer, { excludeTestServices: true })(
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem
           const references = `${FIXTURES}/Snapshots/Tests/SnapshotsTests/__Snapshots__`
-          const statuses = yield* Effect.forEach(['', 'false', '0'], ci =>
-            Effect.gen(function* () {
-              yield* fileSystem.remove(references, { recursive: true, force: true })
-              const { stopped } = yield* runFixture('Snapshots', 'Snapshots-Package', { ci })
-              return stopped.tests.map(test => test.status)
-            }),
+          const statuses = yield* Effect.forEach(
+            ['', 'false', '0'],
+            ci =>
+              Effect.gen(function* () {
+                yield* fileSystem.remove(references, { recursive: true, force: true })
+                const { stopped } = yield* runFixture('Snapshots', 'Snapshots-Package', { ci })
+                return stopped.tests.map(test => test.status)
+              }),
+            { concurrency: 1 },
           )
 
           expect(statuses).toStrictEqual([['passed'], ['passed'], ['passed']])

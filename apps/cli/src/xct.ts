@@ -16,9 +16,11 @@ import type XctConfigInvalid from '@xct/application/errors/XctConfigInvalid'
 import type XctConfigNotFound from '@xct/application/errors/XctConfigNotFound'
 import type XctConfigUnreadable from '@xct/application/errors/XctConfigUnreadable'
 import XctConfigSource from '@xct/application/ports/XctConfigSource'
+import ListTestsRequest from '@xct/application/requests/ListTestsRequest'
 import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import ShowSimulatorScreenRequest from '@xct/application/requests/ShowSimulatorScreenRequest'
 import RunEvents from '@xct/application/services/RunEvents'
+import ListTestsUseCase from '@xct/application/usecases/ListTestsUseCase'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import ShowSimulatorScreenUseCase from '@xct/application/usecases/ShowSimulatorScreenUseCase'
 import type RunReport from '@xct/domain/entities/RunReport'
@@ -537,6 +539,63 @@ const watch = Command.make(
   Command.validate(input => validateReporters(input)),
 )
 
+const list = Command.make(
+  'list',
+  {
+    filters: selection.filters,
+    runs: selection.runs,
+    devices: selection.devices,
+    physical: selection.physical,
+  },
+  Effect.fn('xct list')(
+    function* ({ filters, runs, devices, physical }) {
+      const path = yield* Path.Path
+      yield* Console.error(styleText('dim', 'building each chosen run to list its tests…'))
+      const listings = yield* Effect.raceFirst(
+        ListTestsUseCase.use(useCase =>
+          useCase.execute(
+            ListTestsRequest.make({
+              start: path.resolve('.'),
+              runs,
+              devices,
+              physical,
+              filters,
+              xcodebuildArgs,
+            }),
+          ),
+        ).pipe(Effect.mapError(refuse)),
+        Effect.promise(() => stopRequested.promise).pipe(
+          Effect.andThen(new RunsNotPassed({ outcome: 'interrupted' })),
+        ),
+      )
+      const reports = yield* Effect.forEach(
+        listings,
+        listing =>
+          Match.valueTags(listing, {
+            Listed: ({ identifiers }) =>
+              Effect.as(
+                identifiers.length > 0 ? Console.log(identifiers.join('\n')) : Effect.void,
+                [],
+              ),
+            NotListed: ({ report }) =>
+              Effect.as(Console.error(formatRunReport(report, path.resolve('.'), false)), [report]),
+          }),
+        { concurrency: 1 },
+      )
+      const outcome = worstOutcome(reports.flat())
+      if (outcome !== 'passed') {
+        return yield* new RunsNotPassed({ outcome })
+      }
+    },
+    Effect.scoped,
+    Effect.provide(ListTestsUseCase.layer.pipe(Layer.provide(RunEvents.layer))),
+  ),
+).pipe(
+  Command.withDescription(
+    'Build each chosen run once, on its first chosen device, and print the identifiers of its tests, one per line.',
+  ),
+)
+
 const sim = Command.make(
   'sim',
   {
@@ -723,7 +782,7 @@ const xct = Command.make(
         )
       : Effect.void,
   ),
-  Command.withSubcommands([watch, sim]),
+  Command.withSubcommands([watch, list, sim]),
 )
 
 Bun.plugin({
@@ -754,7 +813,7 @@ Command.runWith(xct, { version: packageJson.version })(
     let signals = 0
     const onSignal = () => {
       signals += 1
-      if (signals === 1 && commandLine[0] === 'sim') {
+      if (signals === 1 && (commandLine[0] === 'sim' || commandLine[0] === 'list')) {
         stopRequested.resolve()
       } else if (signals === 1) {
         process.stderr.write(
