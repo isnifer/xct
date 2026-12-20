@@ -25,6 +25,7 @@ import type RunReport from '@xct/domain/entities/RunReport'
 import type SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import RunOutcomeSeverity from '@xct/domain/value-objects/RunOutcomeSeverity'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
+import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
 import ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
 import captureCommand from '@xct/infrastructure/process/captureCommand'
 import SimctlSimulatorPool from '@xct/infrastructure/simulators/SimctlSimulatorPool'
@@ -241,7 +242,12 @@ const runAndReport = Effect.fn('runAndReport')(function* (
   }).pipe(Effect.provide(RunTestsUseCase.layer.pipe(Layer.provideMerge(RunEvents.layer))))
   yield* Fiber.join(session.printer)
 
-  const [took, reports] = yield* session.ran.pipe(Effect.mapError(refuse))
+  const [took, reports] = yield* session.ran.pipe(
+    Effect.catchTag('NoFailedTestToRun', () =>
+      Effect.as(Console.error('no failed test to run'), [Duration.zero, []] as const),
+    ),
+    Effect.mapError(refuse),
+  )
   if (new Set(reports.map(report => report.destination)).size > 1) {
     yield* Console.log(formatRunsSummary(reports, took))
   }
@@ -274,6 +280,7 @@ const watch = Command.make(
       retry: null,
       repeat: null,
       iterations: null,
+      lastFailed: false,
       passWithNoTests,
       updateSnapshots: false,
       filters,
@@ -509,6 +516,12 @@ const xct = Command.make(
       Flag.map(Option.getOrNull),
       Flag.withSchema(RunTestsRequest.fields.iterations),
     ),
+    lastFailed: Flag.Boolean('last-failed').pipe(
+      Flag.withDescription(
+        'Run only the tests that failed in the last runs, on the devices where they failed.',
+      ),
+      Flag.withDefault(false),
+    ),
     update: Flag.Boolean('update').pipe(
       Flag.withAlias('u'),
       Flag.withDescription(
@@ -528,6 +541,7 @@ const xct = Command.make(
     retry,
     repeat,
     iterations,
+    lastFailed,
     update,
   }) {
     const path = yield* Path.Path
@@ -542,6 +556,7 @@ const xct = Command.make(
           retry,
           repeat,
           iterations,
+          lastFailed,
           passWithNoTests,
           updateSnapshots: update,
           filters,
@@ -586,7 +601,7 @@ Command.runWith(xct, { version: packageJson.version })(
       XcodebuildSchemeCatalog,
       SimctlSimulatorPool,
       SimctlSimulatorScreens,
-      XcodebuildTestRunner.pipe(
+      Layer.mergeAll(XcodebuildTestRunner, LastFailedTestsFile).pipe(
         Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: XCT_CACHES })),
       ),
     ).pipe(

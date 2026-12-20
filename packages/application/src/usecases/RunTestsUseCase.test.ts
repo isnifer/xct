@@ -21,9 +21,11 @@ import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
 import * as Stream from 'effect/Stream'
 import decodeXctConfig from '#application/config/decodeXctConfig'
+import NoFailedTestToRun from '#application/errors/NoFailedTestToRun'
 import NoScheme from '#application/errors/NoScheme'
 import NotPortedYet from '#application/errors/NotPortedYet'
 import SeveralSchemes from '#application/errors/SeveralSchemes'
+import LastFailedTests from '#application/ports/LastFailedTests'
 import SchemeCatalog from '#application/ports/SchemeCatalog'
 import SimulatorPool from '#application/ports/SimulatorPool'
 import TestRunner from '#application/ports/TestRunner'
@@ -52,6 +54,7 @@ const choice = (runs: ReadonlyArray<string> = []) =>
     retry: null,
     repeat: null,
     iterations: null,
+    lastFailed: false,
     passWithNoTests: false,
     updateSnapshots: false,
     filters: [],
@@ -125,12 +128,14 @@ const runTests = (
     request = choice(),
     schemes = [],
     inUse = [],
+    failedBefore = {},
     runner = () => Stream.fromIterable(outputs),
   }: {
     config?: object
     request?: RunTestsRequest
     schemes?: ReadonlyArray<string>
     inUse?: ReadonlyArray<string>
+    failedBefore?: Readonly<Record<string, ReadonlyArray<string>>>
     runner?: (
       request: RunnerRequest,
       stop: Effect.Effect<'cancelled' | 'interrupted'>,
@@ -141,6 +146,9 @@ const runTests = (
   const reserved: Array<{ device: string; taken: ReadonlyArray<string> }> = []
   const handed: Array<RunnerRequest> = []
   const listed: Array<{ directory: string; container: XcodeContainer | null }> = []
+  const lastFailed = new Map(
+    Object.entries(failedBefore).map(([folder, tests]) => [`/work/${folder}`, tests]),
+  )
   const ran = Effect.gen(function* () {
     const useCase = yield* RunTestsUseCase
 
@@ -188,6 +196,13 @@ const runTests = (
                   }
                 }),
             }),
+            Layer.mock(LastFailedTests, {
+              read: (root, folder) => Effect.sync(() => lastFailed.get(`${root}/${folder}`) ?? []),
+              write: (root, folder, tests) =>
+                Effect.sync(() => {
+                  lastFailed.set(`${root}/${folder}`, tests)
+                }),
+            }),
             Layer.mock(RunEvents, {
               publishAll: events => Effect.sync(() => published.push(...events)),
             }),
@@ -198,7 +213,7 @@ const runTests = (
     ),
   )
 
-  return { ran, published, handed, listed, reserved }
+  return { ran, published, handed, listed, reserved, lastFailed }
 }
 
 const failedSubtracts = TestResult.make({
@@ -421,6 +436,81 @@ describe(RunTestsUseCase, () => {
   )
 
   it.effect(
+    'keeps the failed tests of each run and device: a test this run did not run keeps its failure, one that passed now is dropped',
+    () =>
+      Effect.gen(function* () {
+        const { ran, lastFailed } = runTests([], {
+          failedBefore: { 'unit-mac': ['SampleTests/Other/testNotRun()', adds.id.toString()] },
+          runner: () =>
+            Stream.make(RunnerStopped.make({ ...stopped, tests: [failedSubtracts, results[1]] })),
+        })
+
+        yield* ran
+
+        expect(Object.fromEntries(lastFailed)).toStrictEqual({
+          '/work/unit-mac': ['SampleTests/Other/testNotRun()', subtractsFails.id.toString()],
+        })
+      }),
+  )
+
+  it.effect('keeps the failure of a test this run skipped, as a stop or XCTSkip ends it', () =>
+    Effect.gen(function* () {
+      const { ran, lastFailed } = runTests([], {
+        failedBefore: { 'unit-mac': [subtractsFails.id.toString()] },
+        runner: () =>
+          Stream.make(
+            RunnerStopped.make({
+              ...stopped,
+              ending: 'interrupted',
+              tests: [TestResult.make({ ...failedSubtracts, status: 'skipped', issues: [] })],
+            }),
+          ),
+      })
+
+      yield* ran
+
+      expect(Object.fromEntries(lastFailed)).toStrictEqual({
+        '/work/unit-mac': [subtractsFails.id.toString()],
+      })
+    }),
+  )
+
+  it.effect(
+    'runs with --last-failed only the tests that failed last time, only on the devices where they failed, as the filters narrow them',
+    () =>
+      Effect.gen(function* () {
+        const { ran, handed } = runTests([stopped], {
+          config: {
+            macs: { mac: {}, studio: {} },
+            runs: [{ name: 'unit', scheme: 'Sample', devices: ['mac', 'studio'] }],
+          },
+          request: RunTestsRequest.make({ ...choice(), lastFailed: true, filters: ['Arithmetic'] }),
+          failedBefore: {
+            'unit-mac': ['SampleTests/StringTests/testJoins()', subtractsFails.id.toString()],
+            'unit-studio': ['SampleTests/StringTests/testJoins()'],
+          },
+        })
+
+        yield* ran
+
+        expect(
+          handed.map(request => [request.name, request.filters, request.passesWithNoTests]),
+        ).toStrictEqual([['unit · mac', [subtractsFails.id.toString()], true]])
+      }),
+  )
+
+  it.effect('refuses --last-failed when no chosen test failed last time, and runs nothing', () =>
+    Effect.gen(function* () {
+      const { ran, handed } = runTests([stopped], {
+        request: RunTestsRequest.make({ ...choice(), lastFailed: true }),
+        failedBefore: { 'unit-mac': [] },
+      })
+
+      expect([yield* Effect.flip(ran), handed]).toStrictEqual([new NoFailedTestToRun(), []])
+    }),
+  )
+
+  it.effect(
     'runs every chosen run as many times over as --iterations says, each pass in its own iteration',
     () =>
       Effect.gen(function* () {
@@ -570,6 +660,7 @@ describe(RunTestsUseCase, () => {
             retry: null,
             repeat: null,
             iterations: null,
+            lastFailed: false,
             passWithNoTests: true,
             updateSnapshots: false,
             filters: [],

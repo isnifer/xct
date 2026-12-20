@@ -16,6 +16,7 @@ import type * as Scope from 'effect/Scope'
 import * as Stream from 'effect/Stream'
 import chooseSteps from '#application/config/chooseSteps'
 import type { Device } from '#application/config/chooseSteps'
+import NoFailedTestToRun from '#application/errors/NoFailedTestToRun'
 import NoScheme from '#application/errors/NoScheme'
 import type NothingToTest from '#application/errors/NothingToTest'
 import NotPortedYet from '#application/errors/NotPortedYet'
@@ -28,6 +29,7 @@ import type UnknownRun from '#application/errors/UnknownRun'
 import type XctConfigInvalid from '#application/errors/XctConfigInvalid'
 import type XctConfigNotFound from '#application/errors/XctConfigNotFound'
 import type XctConfigUnreadable from '#application/errors/XctConfigUnreadable'
+import LastFailedTests from '#application/ports/LastFailedTests'
 import SchemeCatalog from '#application/ports/SchemeCatalog'
 import SimulatorPool from '#application/ports/SimulatorPool'
 import TestRunner from '#application/ports/TestRunner'
@@ -57,6 +59,7 @@ export default class RunTestsUseCase extends Context.Service<
       | UnknownRun
       | UnknownDevice
       | NothingToTest
+      | NoFailedTestToRun
       | NotPortedYet
       | SchemesUnreadable
       | NoScheme
@@ -76,6 +79,7 @@ export default class RunTestsUseCase extends Context.Service<
       const path = yield* Path.Path
       const schemeCatalog = yield* SchemeCatalog
       const simulators = yield* SimulatorPool
+      const lastFailedTests = yield* LastFailedTests
 
       const runOne = Effect.fn('RunTestsUseCase.runOne')(function* (
         request: RunnerRequest,
@@ -212,10 +216,42 @@ export default class RunTestsUseCase extends Context.Service<
           stop: Effect.Effect<void>,
         ) {
           const { directory, config } = yield* configSource.find(request.start)
-          const steps = yield* chooseSteps(config, request)
+          const chosen = yield* Effect.forEach(
+            yield* chooseSteps(config, request),
+            ({ run, device }) =>
+              Effect.gen(function* () {
+                const folder = `${run.name}-${device.name}`
+                if (!request.lastFailed) {
+                  return {
+                    run,
+                    device,
+                    folder,
+                    filters: request.filters,
+                    passesWithNoTests: request.passWithNoTests,
+                  }
+                }
+                const failed = yield* lastFailedTests.read(directory, folder)
+                return {
+                  run,
+                  device,
+                  folder,
+                  filters:
+                    request.filters.length === 0
+                      ? failed
+                      : failed.filter(test =>
+                          request.filters.some(filter => test.includes(filter)),
+                        ),
+                  passesWithNoTests: true,
+                }
+              }),
+          )
+          const steps = request.lastFailed ? chosen.filter(step => step.filters.length > 0) : chosen
+          if (steps.length === 0) {
+            return yield* new NoFailedTestToRun()
+          }
           const planned = yield* Effect.forEach(
             steps,
-            ({ run, device }, index) =>
+            ({ run, device, folder, filters, passesWithNoTests }, index) =>
               Effect.gen(function* () {
                 if (run.coverage.enabled) {
                   return yield* new NotPortedYet({ feature: 'coverage' })
@@ -243,7 +279,17 @@ export default class RunTestsUseCase extends Context.Service<
                   ? yield* schemes.length === 0
                       ? new NoScheme({ run: run.name, directory: runDirectory })
                       : new SeveralSchemes({ run: run.name, schemes })
-                  : { index, run, device, scheme, runDirectory, container }
+                  : {
+                      index,
+                      run,
+                      device,
+                      folder,
+                      filters,
+                      passesWithNoTests,
+                      scheme,
+                      runDirectory,
+                      container,
+                    }
               }),
             { concurrency: 1 },
           )
@@ -280,7 +326,17 @@ export default class RunTestsUseCase extends Context.Service<
               ({ lane, taken, destinations }) =>
                 Effect.forEach(
                   lane,
-                  ({ index, run, device, scheme, runDirectory, container }) =>
+                  ({
+                    index,
+                    run,
+                    device,
+                    folder,
+                    filters,
+                    passesWithNoTests,
+                    scheme,
+                    runDirectory,
+                    container,
+                  }) =>
                     Effect.gen(function* () {
                       const needed =
                         device.kind === 'simulator'
@@ -302,13 +358,13 @@ export default class RunTestsUseCase extends Context.Service<
                         RunnerRequest.make({
                           name: `${run.name} · ${device.name}${iteration === null ? '' : ` · iteration ${iteration}`}`,
                           root: directory,
-                          folder: `${run.name}-${device.name}`,
+                          folder,
                           directory: runDirectory,
                           container,
                           scheme,
                           destinations: [own, ...workers.slice(0, needed - 1)],
-                          filters: request.filters,
-                          passesWithNoTests: request.passWithNoTests,
+                          filters,
+                          passesWithNoTests,
                           updateSnapshots: request.updateSnapshots,
                           iteration,
                           xcodebuildArgs: [...run.xcodebuildArgs, ...request.xcodebuildArgs],
@@ -319,6 +375,18 @@ export default class RunTestsUseCase extends Context.Service<
                         stopping,
                         bail,
                       )
+                      const earlier = yield* lastFailedTests.read(directory, folder)
+                      const ended = new Set(
+                        report.tests
+                          .filter(test => test.status !== 'skipped')
+                          .map(test => test.id.toString()),
+                      )
+                      yield* lastFailedTests.write(directory, folder, [
+                        ...earlier.filter(test => !ended.has(test)),
+                        ...report.tests
+                          .filter(test => test.status === 'failed')
+                          .map(test => test.id.toString()),
+                      ])
                       return { index, report }
                     }),
                   { concurrency: 1 },

@@ -12,6 +12,7 @@ xct --bail 1                      # stop once this many tests failed; no later r
 xct --retry 2                     # run a failed test again up to 2 times, instead of each run's retry
 xct --repeat 5                    # run each test up to 5 times, stopping it at its first failure, to find flaky ones
 xct --iterations 3                # run the whole choice 3 times over, each pass with its own logs
+xct --last-failed                 # only the tests that failed last time, on the devices where they failed
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag

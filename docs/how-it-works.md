@@ -34,5 +34,5 @@ per simulator. The wallpaper draws afresh.
 ## Known limits
 
 - A parameterized Swift Testing test counts once or once per argument, depending on the Xcode version.
-- What xct 0.16, written in Swift, also did is not in 0.18 yet: `coverage`, `--bail`, `--retry`, `--repeat`,
-  `--last-failed`, `-u`, and the `list`, `doctor` and `init` subcommands.
+- What xct 0.16, written in Swift, also did is not in the TypeScript xct yet: `coverage`, and the `list`, `doctor` and
+  `init` subcommands.

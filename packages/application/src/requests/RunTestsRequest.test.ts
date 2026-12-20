@@ -10,6 +10,7 @@ const choice = {
   physical: false,
   bail: 0,
   iterations: null,
+  lastFailed: false,
   passWithNoTests: false,
   updateSnapshots: false,
   filters: [],

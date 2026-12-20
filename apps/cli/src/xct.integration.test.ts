@@ -542,6 +542,50 @@ describe('xct', () => {
     BUILD_AND_TEST_TIMEOUT,
   )
 
+  it.effect.skipIf(isOff)(
+    'runs with --last-failed only the tests that failed last time',
+    () =>
+      Effect.gen(function* () {
+        yield* xct('--run', 'failing')
+        const { stdout, exitCode } = yield* xct('--last-failed', '--run', 'failing')
+
+        expect([
+          exitCode,
+          stdout.split('\n').filter(line => line.startsWith(' Tests ')),
+        ]).toStrictEqual([1, [' Tests     2 failed (2)']])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'narrows --last-failed with filters, and keeps the failures of the tests it did not run',
+    () =>
+      Effect.gen(function* () {
+        yield* xct('--run', 'failing')
+        const narrowed = yield* xct('--last-failed', '--run', 'failing', 'ArithmeticTests')
+        const all = yield* xct('--last-failed', '--run', 'failing')
+
+        expect(
+          [narrowed, all].map(({ stdout }) =>
+            stdout.split('\n').filter(line => line.startsWith(' Tests ')),
+          ),
+        ).toStrictEqual([[' Tests     1 failed (1)'], [' Tests     2 failed (2)']])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'says there is no failed test to run with --last-failed after a run that passed, and exits with 0',
+    () =>
+      Effect.gen(function* () {
+        yield* xct('--run', 'sample')
+        const { stdout, stderr, exitCode } = yield* xct('--last-failed', '--run', 'sample')
+
+        expect([exitCode, stdout, stderr]).toStrictEqual([0, '', 'no failed test to run\n'])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
   it.effect.skipIf(isOff)('refuses --iterations under 2 and exits with 1', () =>
     Effect.gen(function* () {
       const { stdout, stderr, exitCode } = yield* xct('--iterations', '1', '--run', 'sample')
