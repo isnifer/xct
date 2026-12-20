@@ -49,7 +49,7 @@ const TestRun = Schema.Struct({
   coverage: Schema.Struct({
     /** Measure on every run, not only with `--coverage`. */
     enabled: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
-    /** The minimum percent of covered lines; below it the run fails. */
+    /** The minimum percent of covered lines; below it the run fails, when every chosen test ran. */
     lines: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
     /** The targets measured; by default every target that is not a test target. */
     targets: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))),

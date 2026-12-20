@@ -7,7 +7,20 @@ export default class LineCoverage extends Schema.Class<LineCoverage, Brand.Brand
   'LineCoverage',
 )({
   targets: Schema.Array(TargetCoverage),
+  /** `coverage.lines`, the percent of lines below which the run fails; not checked when only some of the chosen tests ran. */
+  threshold: Schema.NullOr(
+    Schema.Struct({
+      lines: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+      checked: Schema.Boolean,
+    }),
+  ),
 }) {
+  get isBelowThreshold(): boolean {
+    return (
+      this.threshold !== null && this.threshold.checked && this.all.percent < this.threshold.lines
+    )
+  }
+
   get all(): TargetCoverage {
     return TargetCoverage.make({
       name: 'All targets',

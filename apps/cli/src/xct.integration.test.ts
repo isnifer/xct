@@ -622,6 +622,38 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'fails a run whose tests passed but covered fewer lines than its coverage.lines, and says so',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--run', 'undercovered')
+        const lines = stdout.split('\n')
+
+        expect([
+          exitCode,
+          lines.some(line => line.startsWith('× undercovered · mac')),
+          lines.includes(
+            'ERROR: Coverage for lines (65.71%) does not meet the threshold of coverage.lines (90%)',
+          ),
+        ]).toStrictEqual([1, true, true])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'does not check coverage.lines when a filter ran only some of the tests',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--run', 'undercovered', 'ArithmeticTests')
+
+        expect([
+          exitCode,
+          stdout.includes(' coverage.lines (90%) not checked: only some of the chosen tests ran'),
+        ]).toStrictEqual([0, true])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'measures line coverage with --coverage of a run whose coverage is not enabled',
     () =>
       Effect.gen(function* () {

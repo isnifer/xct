@@ -84,6 +84,7 @@ describe(formatRunReport, () => {
               TargetCoverage.make({ name: 'SampleKit', coveredLines: 2, executableLines: 3 }),
               TargetCoverage.make({ name: 'Generated', coveredLines: 0, executableLines: 0 }),
             ],
+            threshold: null,
           }),
         }),
       ),
@@ -107,6 +108,37 @@ describe(formatRunReport, () => {
       ].join('\n'),
     )
   })
+
+  it.each([
+    {
+      checked: true,
+      says: 'ERROR: Coverage for lines (66.66%) does not meet the threshold of coverage.lines (90%)',
+    },
+    {
+      checked: false,
+      says: ' coverage.lines (90%) not checked: only some of the chosen tests ran',
+    },
+  ])(
+    'says under the coverage report whether the run covered fewer lines than coverage.lines: checked $checked',
+    ({ checked, says }) => {
+      expect(
+        textOf(
+          RunReport.make({
+            ...run,
+            tests: [test('ArithmeticTests/testAdds()')],
+            coverage: LineCoverage.make({
+              targets: [
+                TargetCoverage.make({ name: 'Sample', coveredLines: 2, executableLines: 3 }),
+              ],
+              threshold: { lines: 90, checked },
+            }),
+          }),
+        )
+          .split('\n')
+          .slice(-2),
+      ).toStrictEqual(['-------------|---------|-------', says])
+    },
+  )
 
   it('writes each failed test with what failed, where in the project, and what it attached', () => {
     expect(

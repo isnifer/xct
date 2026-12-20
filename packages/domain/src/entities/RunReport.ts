@@ -51,7 +51,10 @@ export default class RunReport extends Schema.Class<RunReport, Brand.Brand<'RunR
   ),
 ) {
   get outcome(): RunOutcome {
-    const failed = this.errors.length > 0 || this.tests.some(test => test.status === 'failed')
+    const failed =
+      this.errors.length > 0
+      || this.tests.some(test => test.status === 'failed')
+      || this.coverage?.isBelowThreshold === true
     if (this.ending === 'cancelled') {
       return failed ? 'failed' : 'cancelled'
     }

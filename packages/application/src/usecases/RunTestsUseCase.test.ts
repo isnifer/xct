@@ -762,6 +762,45 @@ describe(RunTestsUseCase, () => {
       }),
   )
 
+  it.effect.each([
+    { filters: [], lastFailed: false, checked: true },
+    { filters: ['Arithmetic'], lastFailed: false, checked: false },
+    { filters: [], lastFailed: true, checked: false },
+  ])(
+    'checks coverage.lines only when every chosen test ran: checked $checked with filters $filters and --last-failed $lastFailed',
+    ({ filters, lastFailed, checked }) =>
+      Effect.gen(function* () {
+        const { ran } = runTests([], {
+          config: {
+            macs: { mac: {} },
+            runs: [
+              {
+                name: 'unit',
+                scheme: 'Sample',
+                devices: ['mac'],
+                coverage: { enabled: true, lines: 90 },
+              },
+            ],
+          },
+          request: RunTestsRequest.make({ ...choice(), filters, lastFailed }),
+          failedBefore: { 'unit-mac': [subtractsFails.id.toString()] },
+          runner: () =>
+            Stream.make(
+              RunnerStopped.make({
+                ...stopped,
+                coverage: [
+                  TargetCoverage.make({ name: 'Sample', coveredLines: 1, executableLines: 1 }),
+                ],
+              }),
+            ),
+        })
+
+        const [report] = yield* ran
+
+        expect(report?.coverage?.threshold).toStrictEqual({ lines: 90, checked })
+      }),
+  )
+
   it.effect('measures no line coverage when neither the run nor --coverage asks for it', () =>
     Effect.gen(function* () {
       const { ran, handed } = runTests([stopped])

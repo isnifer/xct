@@ -91,4 +91,6 @@ A run builds one scheme and tests it on each of its `devices`:
 
 - `coverage`: line coverage, measured by xcodebuild and read with `xcrun xccov`, written after the run's report as
   vitest writes its coverage report. `enabled` measures it on every run, not only under `xct --coverage`; `targets`
-  names the targets to measure, by default every target that is not a test target.
+  names the targets to measure, by default every target that is not a test target; `lines` is the percent of their
+  lines the tests must run, below which the run fails, as vitest's `coverage.thresholds.lines`. Unlike vitest, xct
+  checks it only when every chosen test ran: a filter or `--last-failed` leaves most lines unrun.

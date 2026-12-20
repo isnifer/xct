@@ -3,6 +3,8 @@ import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
 import * as SchemaIssue from 'effect/SchemaIssue'
 import Issue from '#domain/value-objects/Issue'
+import LineCoverage from '#domain/value-objects/LineCoverage'
+import TargetCoverage from '#domain/value-objects/TargetCoverage'
 import TestId from '#domain/value-objects/TestId'
 import type TestStatus from '#domain/value-objects/TestStatus'
 import RunReport from './RunReport'
@@ -25,6 +27,11 @@ const passed = result('ArithmeticTests/testAdds()', 'passed')
 const failed = result('ArithmeticTests/testSubtracts()', 'failed')
 const skipped = result('ArithmeticTests/testSkips()', 'skipped')
 const failedAsExpected = result('ArithmeticTests/testKnownBug()', 'expectedFailure')
+const coverageOf = (coveredLines: number, threshold: LineCoverage['threshold']) =>
+  LineCoverage.make({
+    targets: [TargetCoverage.make({ name: 'Sample', coveredLines, executableLines: 4 })],
+    threshold,
+  })
 const report = {
   name: 'unit · iphone',
   scheme: 'Sample',
@@ -94,6 +101,39 @@ describe(RunReport, () => {
       run: { ending: 'interrupted', tests: [failed], errors: [], passesWithNoTests: false },
       outcome: 'interrupted',
       case: 'it was interrupted after a test failed',
+    },
+    {
+      run: {
+        ending: 'tested',
+        tests: [passed],
+        errors: [],
+        passesWithNoTests: false,
+        coverage: coverageOf(3, { lines: 80, checked: true }),
+      },
+      outcome: 'failed',
+      case: 'its tests passed, but it covered fewer lines than its threshold',
+    },
+    {
+      run: {
+        ending: 'tested',
+        tests: [passed],
+        errors: [],
+        passesWithNoTests: false,
+        coverage: coverageOf(3, { lines: 75, checked: true }),
+      },
+      outcome: 'passed',
+      case: 'it covered as many lines as its threshold',
+    },
+    {
+      run: {
+        ending: 'tested',
+        tests: [passed],
+        errors: [],
+        passesWithNoTests: false,
+        coverage: coverageOf(3, { lines: 80, checked: false }),
+      },
+      outcome: 'passed',
+      case: 'it covered fewer lines than a threshold it did not check',
     },
   ] as const)('ends $outcome when $case', ({ run, outcome }) => {
     expect(RunReport.make({ ...report, ...run }).outcome).toBe(outcome)

@@ -17,7 +17,6 @@ import type * as Scope from 'effect/Scope'
 import * as Stream from 'effect/Stream'
 import chooseSteps from '#application/config/chooseSteps'
 import type { Device } from '#application/config/chooseSteps'
-import type TestRun from '#application/config/TestRun'
 import NoFailedTestToRun from '#application/errors/NoFailedTestToRun'
 import NoScheme from '#application/errors/NoScheme'
 import type NothingToTest from '#application/errors/NothingToTest'
@@ -84,7 +83,10 @@ export default class RunTestsUseCase extends Context.Service<
       const runOne = Effect.fn('RunTestsUseCase.runOne')(function* (
         request: RunnerRequest,
         slowTestThreshold: Duration.Duration,
-        coverage: (typeof TestRun.Type)['coverage'],
+        coverage: {
+          readonly targets: ReadonlyArray<string> | undefined
+          readonly threshold: LineCoverage['threshold']
+        },
         stop: Effect.Effect<'cancelled' | 'interrupted'>,
         bail: {
           readonly after: number
@@ -178,6 +180,7 @@ export default class RunTestsUseCase extends Context.Service<
                                     : coverage.targets.includes(target.name),
                                 )
                                 .toSorted((a, b) => a.name.localeCompare(b.name)),
+                              threshold: coverage.threshold,
                             }),
                       log,
                     })
@@ -386,7 +389,16 @@ export default class RunTestsUseCase extends Context.Service<
                           rerun,
                         }),
                         Duration.millis(run.slowTestThreshold),
-                        run.coverage,
+                        {
+                          targets: run.coverage.targets,
+                          threshold:
+                            run.coverage.lines === undefined
+                              ? null
+                              : {
+                                  lines: run.coverage.lines,
+                                  checked: request.filters.length === 0 && !request.lastFailed,
+                                },
+                        },
                         stopping,
                         bail,
                       )

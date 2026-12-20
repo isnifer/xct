@@ -1,6 +1,13 @@
+import { styleText } from 'node:util'
 import type LineCoverage from '@xct/domain/value-objects/LineCoverage'
+import type TargetCoverage from '@xct/domain/value-objects/TargetCoverage'
 
-/** The coverage report as vitest's text reporter writes it, with the lines only: all the targets, then each; none when the run measured none. */
+const percentOf = (target: TargetCoverage) => String(Math.floor(target.percent * 100) / 100)
+
+/**
+ * The coverage report as vitest's text reporter writes it, with the lines only: all the targets, then each; then, as vitest
+ * says it, that the run covered fewer lines than its threshold, or that it did not check it. None when the run measured none.
+ */
 export default function formatLineCoverage(coverage: LineCoverage | null): ReadonlyArray<string> {
   if (coverage === null) {
     return []
@@ -10,7 +17,7 @@ export default function formatLineCoverage(coverage: LineCoverage | null): Reado
     ...coverage.targets.map(target => ({ label: ` ${target.name}`, target })),
   ].map(({ label, target }) => ({
     label,
-    percent: String(Math.floor(target.percent * 100) / 100),
+    percent: percentOf(target),
     lines: `${target.coveredLines}/${target.executableLines}`,
   }))
   const labelWidth = Math.max('Target'.length, ...rows.map(row => row.label.length)) + 2
@@ -27,5 +34,22 @@ export default function formatLineCoverage(coverage: LineCoverage | null): Reado
       row => `${row.label.padEnd(labelWidth)}| ${row.percent.padStart(7)} | ${row.lines}`,
     ),
     rule,
+    ...(coverage.threshold === null
+      ? []
+      : coverage.isBelowThreshold
+        ? [
+            styleText(
+              'red',
+              `ERROR: Coverage for lines (${percentOf(coverage.all)}%) does not meet the threshold of coverage.lines (${coverage.threshold.lines}%)`,
+            ),
+          ]
+        : coverage.threshold.checked
+          ? []
+          : [
+              styleText(
+                'dim',
+                ` coverage.lines (${coverage.threshold.lines}%) not checked: only some of the chosen tests ran`,
+              ),
+            ]),
   ]
 }
