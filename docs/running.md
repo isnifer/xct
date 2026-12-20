@@ -37,6 +37,9 @@ recognises: a test over its time allowance, the Keychain without a host app, a s
 recorded on CI, a test runner that exited, a device xcodebuild cannot find; the log of the run; and the counts of all
 runs: passed, failed, flaky, skipped and the duration split into build and tests.
 
+The report is the one the command line names, the same for a person and for an AI coding agent: unlike vitest, xct
+reads no variable that says an agent runs it. An agent that wants only the failures names `--reporter agent`.
+
 ## Reports for machines
 
 `--reporter` can be repeated; each reporter gets every run. `json` and `junit` write one document once all runs are
