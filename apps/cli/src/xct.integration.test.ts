@@ -942,7 +942,7 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
-    'lists with xct list the identifiers of the chosen run, one per line, and says on standard error what it does',
+    'lists with xct list the tests of the chosen run, one per line, labeled with the run as vitest labels a project, and says on standard error what it does',
     () =>
       Effect.gen(function* () {
         const { stdout, stderr, exitCode } = yield* xct('list', '--run', 'sample')
@@ -950,16 +950,16 @@ describe('xct', () => {
         expect([exitCode, stdout, stderr]).toStrictEqual([
           0,
           [
-            'SampleTests/Addition/Nested/addsNegative()',
-            'SampleTests/Addition/addsArguments(value:)',
-            'SampleTests/Addition/addsZero()',
-            'SampleTests/Addition/disabled()',
-            'SampleTests/Addition/failsOnPurpose()',
-            'SampleTests/ArithmeticTests/testAdds()',
-            'SampleTests/ArithmeticTests/testFailsOnPurpose()',
-            'SampleTests/ArithmeticTests/testSkips()',
-            'SampleTests/ArithmeticTests/testTakesTime()',
-            'SampleTests/FlakyTests/testPassesOnRetry()',
+            '[sample · mac] SampleTests/Addition/Nested/addsNegative()',
+            '[sample · mac] SampleTests/Addition/addsArguments(value:)',
+            '[sample · mac] SampleTests/Addition/addsZero()',
+            '[sample · mac] SampleTests/Addition/disabled()',
+            '[sample · mac] SampleTests/Addition/failsOnPurpose()',
+            '[sample · mac] SampleTests/ArithmeticTests/testAdds()',
+            '[sample · mac] SampleTests/ArithmeticTests/testFailsOnPurpose()',
+            '[sample · mac] SampleTests/ArithmeticTests/testSkips()',
+            '[sample · mac] SampleTests/ArithmeticTests/testTakesTime()',
+            '[sample · mac] SampleTests/FlakyTests/testPassesOnRetry()',
             '',
           ].join('\n'),
           'building each chosen run to list its tests…\n',
@@ -984,14 +984,43 @@ describe('xct', () => {
         expect([exitCode, stdout.split('\n')]).toStrictEqual([
           0,
           [
-            'SampleTests/ArithmeticTests/testAdds()',
-            'SampleTests/ArithmeticTests/testFailsOnPurpose()',
-            'SampleTests/ArithmeticTests/testSkips()',
-            'SampleTests/ArithmeticTests/testTakesTime()',
+            '[sample · mac] SampleTests/ArithmeticTests/testAdds()',
+            '[sample · mac] SampleTests/ArithmeticTests/testFailsOnPurpose()',
+            '[sample · mac] SampleTests/ArithmeticTests/testSkips()',
+            '[sample · mac] SampleTests/ArithmeticTests/testTakesTime()',
             '',
           ],
         ])
       }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'prints with xct list --json the tests as JSON, as vitest list does, and writes it to the file --json=<path> names',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const file = `${yield* fileSystem.makeTempDirectoryScoped()}/lists/tests.json`
+        const printed = yield* xct('list', '--run', 'sample', '--json', 'ArithmeticTests/testAdds')
+        const written = yield* xct(
+          'list',
+          '--run',
+          'sample',
+          `--json=${file}`,
+          'ArithmeticTests/testAdds',
+        )
+        const expected = [
+          { name: 'SampleTests/ArithmeticTests/testAdds()', projectName: 'sample · mac' },
+        ]
+
+        expect([
+          printed.exitCode,
+          JSON.parse(printed.stdout),
+          written.exitCode,
+          written.stdout,
+          JSON.parse(yield* fileSystem.readFileString(file)),
+        ]).toStrictEqual([0, expected, 0, '', expected])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
 

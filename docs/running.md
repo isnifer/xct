@@ -18,7 +18,8 @@ xct --repeat 5                    # run each test up to 5 times, stopping it at 
 xct --iterations 3                # run the whole choice 3 times over, each pass with its own logs
 xct --last-failed                 # only the tests that failed last time, on the devices where they failed
 xct --coverage                    # measure line coverage of every run, also of the runs whose coverage is off
-xct list --run unit Login         # build each run once, on its first device, and print its test identifiers
+xct list --run unit Login         # build each run once, on its first device, and print [run · device] and each test's identifier
+xct list --json=tests.json        # the same as JSON, as vitest list writes it; bare --json prints it
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag

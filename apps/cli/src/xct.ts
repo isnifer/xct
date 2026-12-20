@@ -546,9 +546,16 @@ const list = Command.make(
     runs: selection.runs,
     devices: selection.devices,
     physical: selection.physical,
+    json: Flag.String('json').pipe(
+      Flag.withDescription(
+        'Print the tests as JSON instead, as vitest list does; --json=<path> writes it to that file.',
+      ),
+      Flag.withOptionalValue('-'),
+      Flag.optional,
+    ),
   },
   Effect.fn('xct list')(
-    function* ({ filters, runs, devices, physical }) {
+    function* ({ filters, runs, devices, physical, json }) {
       const path = yield* Path.Path
       yield* Console.error(styleText('dim', 'building each chosen run to list its tests…'))
       const listings = yield* Effect.raceFirst(
@@ -568,21 +575,36 @@ const list = Command.make(
           Effect.andThen(new RunsNotPassed({ outcome: 'interrupted' })),
         ),
       )
-      const reports = yield* Effect.forEach(
-        listings,
-        listing =>
-          Match.valueTags(listing, {
-            Listed: ({ identifiers }) =>
-              Effect.as(
-                identifiers.length > 0 ? Console.log(identifiers.join('\n')) : Effect.void,
-                [],
-              ),
-            NotListed: ({ report }) =>
-              Effect.as(Console.error(formatRunReport(report, path.resolve('.'), false)), [report]),
-          }),
-        { concurrency: 1 },
+      const tests = listings.flatMap(listing =>
+        listing._tag === 'Listed'
+          ? listing.identifiers.map(identifier => ({ name: identifier, projectName: listing.name }))
+          : [],
       )
-      const outcome = worstOutcome(reports.flat())
+      const reports = listings.flatMap(listing =>
+        listing._tag === 'NotListed' ? [listing.report] : [],
+      )
+      yield* Effect.forEach(
+        reports,
+        report => Console.error(formatRunReport(report, path.resolve('.'), false)),
+        { concurrency: 1, discard: true },
+      )
+      if (Option.isNone(json)) {
+        yield* tests.length > 0
+          ? Console.log(tests.map(test => `[${test.projectName}] ${test.name}`).join('\n'))
+          : Effect.void
+      } else if (json.value === '-') {
+        yield* Console.log(JSON.stringify(tests, null, 2))
+      } else {
+        const fileSystem = yield* FileSystem.FileSystem
+        const file = path.resolve(json.value)
+        yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true }).pipe(
+          Effect.andThen(fileSystem.writeFileString(file, JSON.stringify(tests, null, 2))),
+          Effect.mapError(
+            error => new ReportNotWritten({ reporter: 'json', file, reason: error.message }),
+          ),
+        )
+      }
+      const outcome = worstOutcome(reports)
       if (outcome !== 'passed') {
         return yield* new RunsNotPassed({ outcome })
       }
@@ -592,7 +614,7 @@ const list = Command.make(
   ),
 ).pipe(
   Command.withDescription(
-    'Build each chosen run once, on its first chosen device, and print the identifiers of its tests, one per line.',
+    'Build each chosen run once, on its first chosen device, and print its tests, one per line: the run, then the identifier.',
   ),
 )
 
