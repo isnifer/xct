@@ -46,7 +46,7 @@ const XctConfigFile = Layer.effect(
     return XctConfigSource.of({
       find: Effect.fn('XctConfigFile.find')(function* (start: string) {
         const { directory, file } = yield* findFrom(path.resolve(start), start)
-        return { directory, config: yield* load(file) }
+        return { file, directory, config: yield* load(file) }
       }),
     })
   }),

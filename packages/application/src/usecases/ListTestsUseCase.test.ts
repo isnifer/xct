@@ -58,7 +58,7 @@ const listTests = (
               find: () =>
                 Effect.map(
                   Effect.orDie(decodeXctConfig(CONFIG, '/work/xct.config.ts')),
-                  config => ({ directory: '/work', config }),
+                  config => ({ file: '/work/xct.config.ts', directory: '/work', config }),
                 ),
             }),
             Layer.mock(SchemeCatalog, { list: () => Effect.succeed([]) }),

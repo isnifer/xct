@@ -173,6 +173,7 @@ const runTests = (
             Layer.mock(XctConfigSource, {
               find: () =>
                 Effect.map(Effect.orDie(configOf(config)), decoded => ({
+                  file: '/work/xct.config.ts',
                   directory: '/work',
                   config: decoded,
                 })),

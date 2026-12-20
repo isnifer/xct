@@ -201,6 +201,14 @@ const SimctlSimulatorPool = Layer.effect(
     })
 
     return SimulatorPool.of({
+      find: Effect.fn('SimctlSimulatorPool.find')(function* (device: typeof Simulator.Type) {
+        const choice = yield* chooseSimulator(yield* loadCatalog, device, 1)
+        return {
+          name: choice.name,
+          runtime: choice.runtimeName,
+          exists: choice._tag === 'Existing',
+        }
+      }),
       reserve: Effect.fn('SimctlSimulatorPool.reserve')(function* (
         device: { readonly name: string } & typeof Simulator.Type,
         taken: ReadonlyArray<string>,

@@ -20,6 +20,7 @@ xct --last-failed                 # only the tests that failed last time, on the
 xct --coverage                    # measure line coverage of every run, also of the runs whose coverage is off
 xct list --run unit Login         # build each run once, on its first device, and print [run · device] and each test's identifier
 xct list --json=tests.json        # the same as JSON, as vitest list writes it; bare --json prints it
+xct doctor                        # check xct.config.ts and that this Mac has what it names; builds, boots and creates nothing
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag
@@ -107,7 +108,7 @@ skips the tests a cancelled run does not finish.
 - `1`: a test failed (`--bail` included), no test matched the filters, or the command line is wrong.
 - `2`: the build failed.
 - `74`: the runs ended, but the json or junit report could not be written.
-- `78`: the configuration is wrong, or this Mac lacks what it names.
+- `78`: the configuration is wrong, or this Mac lacks what it names; `xct doctor` says what.
 - `130`: interrupted with Ctrl-C.
 
 With several runs or devices the worst status wins.

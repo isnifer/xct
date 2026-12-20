@@ -6,8 +6,8 @@ import type XctConfigNotFound from '#application/errors/XctConfigNotFound'
 import type XctConfigUnreadable from '#application/errors/XctConfigUnreadable'
 
 /**
- * The nearest `xct.config.ts` in `start` or a directory above it, checked: its directory, which the paths of its runs
- * are relative to, and its configuration with every default filled in.
+ * The nearest `xct.config.ts` in `start` or a directory above it, checked: the file, its directory, which the paths of
+ * its runs are relative to, and its configuration with every default filled in.
  */
 export default class XctConfigSource extends Context.Service<
   XctConfigSource,
@@ -15,7 +15,7 @@ export default class XctConfigSource extends Context.Service<
     readonly find: (
       start: string,
     ) => Effect.Effect<
-      { readonly directory: string; readonly config: typeof XctConfig.Type },
+      { readonly file: string; readonly directory: string; readonly config: typeof XctConfig.Type },
       XctConfigNotFound | XctConfigUnreadable | XctConfigInvalid
     >
   }

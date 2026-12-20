@@ -1,6 +1,6 @@
-import type XcodeContainer from '@xct/domain/value-objects/XcodeContainer'
 import * as Effect from 'effect/Effect'
 import * as Path from 'effect/Path'
+import resolveRunPaths from '#application/config/resolveRunPaths'
 import type TestRun from '#application/config/TestRun'
 import NoScheme from '#application/errors/NoScheme'
 import SeveralSchemes from '#application/errors/SeveralSchemes'
@@ -12,15 +12,8 @@ import SchemeCatalog from '#application/ports/SchemeCatalog'
  * there, else the only `-Package` scheme of a package.
  */
 const locateRun = Effect.fn('locateRun')(function* (run: typeof TestRun.Type, directory: string) {
-  const path = yield* Path.Path
   const schemeCatalog = yield* SchemeCatalog
-  const runDirectory = run.package === undefined ? directory : path.resolve(directory, run.package)
-  const container: XcodeContainer | null =
-    run.project === undefined
-      ? run.workspace === undefined
-        ? null
-        : { _tag: 'Workspace', path: path.resolve(directory, run.workspace) }
-      : { _tag: 'Project', path: path.resolve(directory, run.project) }
+  const { directory: runDirectory, container } = resolveRunPaths(run, directory, yield* Path.Path)
   const schemes = run.scheme === undefined ? yield* schemeCatalog.list(runDirectory, container) : []
   const packageSchemes = schemes.filter(scheme => scheme.endsWith('-Package'))
   const scheme =

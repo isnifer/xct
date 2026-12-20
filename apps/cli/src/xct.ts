@@ -3,23 +3,12 @@ import { homedir, hostname } from 'node:os'
 import { styleText } from 'node:util'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import defineConfig from '@xct/application/config/defineConfig'
-import type NoScheme from '@xct/application/errors/NoScheme'
-import type NotASimulatorDevice from '@xct/application/errors/NotASimulatorDevice'
-import type NothingToTest from '@xct/application/errors/NothingToTest'
-import type SchemesUnreadable from '@xct/application/errors/SchemesUnreadable'
-import type SeveralSchemes from '@xct/application/errors/SeveralSchemes'
-import type SimulatorModelMissing from '@xct/application/errors/SimulatorModelMissing'
-import type SimulatorRuntimeMissing from '@xct/application/errors/SimulatorRuntimeMissing'
-import type UnknownDevice from '@xct/application/errors/UnknownDevice'
-import type UnknownRun from '@xct/application/errors/UnknownRun'
-import type XctConfigInvalid from '@xct/application/errors/XctConfigInvalid'
-import type XctConfigNotFound from '@xct/application/errors/XctConfigNotFound'
-import type XctConfigUnreadable from '@xct/application/errors/XctConfigUnreadable'
 import XctConfigSource from '@xct/application/ports/XctConfigSource'
 import ListTestsRequest from '@xct/application/requests/ListTestsRequest'
 import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import ShowSimulatorScreenRequest from '@xct/application/requests/ShowSimulatorScreenRequest'
 import RunEvents from '@xct/application/services/RunEvents'
+import CheckSetupUseCase from '@xct/application/usecases/CheckSetupUseCase'
 import ListTestsUseCase from '@xct/application/usecases/ListTestsUseCase'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import ShowSimulatorScreenUseCase from '@xct/application/usecases/ShowSimulatorScreenUseCase'
@@ -27,6 +16,7 @@ import type RunReport from '@xct/domain/entities/RunReport'
 import type SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import RunOutcomeSeverity from '@xct/domain/value-objects/RunOutcomeSeverity'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
+import DevicectlPairedDevices from '@xct/infrastructure/devices/DevicectlPairedDevices'
 import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
 import ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
 import captureCommand from '@xct/infrastructure/process/captureCommand'
@@ -35,6 +25,7 @@ import SimctlSimulatorScreens from '@xct/infrastructure/simulators/SimctlSimulat
 import XcodebuildArtifacts from '@xct/infrastructure/xcodebuild/XcodebuildArtifacts'
 import XcodebuildSchemeCatalog from '@xct/infrastructure/xcodebuild/XcodebuildSchemeCatalog'
 import XcodebuildTestRunner from '@xct/infrastructure/xcodebuild/XcodebuildTestRunner'
+import XcodebuildToolchain from '@xct/infrastructure/xcodebuild/XcodebuildToolchain'
 import { Argument, CliError, Command, Flag } from 'effect/cli'
 import * as Clock from 'effect/Clock'
 import * as Console from 'effect/Console'
@@ -53,9 +44,10 @@ import * as Queue from 'effect/Queue'
 import * as Runtime from 'effect/Runtime'
 import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
+import refuse from '#cli/errors/refuse'
 import ReportNotWritten from '#cli/errors/ReportNotWritten'
-import RunRefused from '#cli/errors/RunRefused'
 import RunsNotPassed from '#cli/errors/RunsNotPassed'
+import SetupNotReady from '#cli/errors/SetupNotReady'
 import chooseReporters from '#cli/report/chooseReporters'
 import formatAttempt from '#cli/report/formatAttempt'
 import formatGitHubAnnotations from '#cli/report/formatGitHubAnnotations'
@@ -64,6 +56,7 @@ import formatJsonReport from '#cli/report/formatJsonReport'
 import formatJunitReport from '#cli/report/formatJunitReport'
 import formatRunReport from '#cli/report/formatRunReport'
 import formatRunsSummary from '#cli/report/formatRunsSummary'
+import formatSetupChecks from '#cli/report/formatSetupChecks'
 import formatSuites from '#cli/report/formatSuites'
 import OutputFile from '#cli/report/OutputFile'
 import Reporter from '#cli/report/Reporter'
@@ -163,74 +156,6 @@ const validateReporters = ({
         : null
   return message === null ? Effect.void : Effect.fail(new CliError.ValidationError({ message }))
 }
-
-/** What xct says when it cannot do what the command line asks, as it is. */
-const refuse = (
-  error:
-    | XctConfigNotFound
-    | XctConfigUnreadable
-    | XctConfigInvalid
-    | UnknownRun
-    | UnknownDevice
-    | NothingToTest
-    | SchemesUnreadable
-    | NoScheme
-    | SeveralSchemes
-    | SimulatorRuntimeMissing
-    | SimulatorModelMissing
-    | NotASimulatorDevice,
-) =>
-  Match.valueTags(error, {
-    XctConfigNotFound: ({ start }) =>
-      new RunRefused({
-        reason: `no xct.config.ts in ${start} or above; it names the devices and runs`,
-      }),
-    XctConfigUnreadable: ({ file, reason }) =>
-      new RunRefused({ reason: `cannot read ${file}: ${reason}` }),
-    XctConfigInvalid: ({ file, problems }) =>
-      new RunRefused({
-        reason: [
-          `${file} is not a valid configuration:`,
-          ...problems.map(problem => `  ${problem}`),
-        ].join('\n'),
-      }),
-    UnknownRun: ({ run, runs: known }) =>
-      new RunRefused({ reason: `no run "${run}"; runs: ${known.join(', ')}` }),
-    UnknownDevice: ({ device, devices: known }) =>
-      new RunRefused({ reason: `no device "${device}"; devices: ${known.join(', ')}` }),
-    NothingToTest: ({ devices: chosen }) =>
-      new RunRefused({
-        reason:
-          chosen.length === 0
-            ? 'the chosen runs test only on physical devices: name them with --device, or add --physical'
-            : `no chosen run tests on ${chosen.join(', ')}`,
-      }),
-    SchemesUnreadable: ({ directory: where, reason }) =>
-      new RunRefused({ reason: `cannot list the schemes in ${where}: ${reason}` }),
-    NoScheme: ({ run, directory: where }) =>
-      new RunRefused({
-        reason: `run "${run}" names no scheme, and ${where} has none: set its project, workspace or package to where the tests are`,
-      }),
-    SeveralSchemes: ({ run, schemes }) =>
-      new RunRefused({
-        reason: `run "${run}" names no scheme; name one of ${schemes.join(', ')}`,
-      }),
-    SimulatorRuntimeMissing: ({ platform, os, installed }) =>
-      new RunRefused({
-        reason:
-          os === null
-            ? `no ${platform} simulator runtime is installed; install one with xcodebuild -downloadPlatform ${platform}`
-            : `no ${platform} ${os} simulator runtime is installed; installed: ${installed.join(', ') || 'none'}; install it with xcodebuild -downloadPlatform ${platform} -buildVersion ${os}, or set os to an installed one`,
-      }),
-    SimulatorModelMissing: ({ platform, os, model, models }) =>
-      new RunRefused({
-        reason: `no ${platform}${os === null ? '' : ` ${os}`} runtime has the model "${model}"; set model to one of: ${models.join(', ')}`,
-      }),
-    NotASimulatorDevice: ({ device, simulators }) =>
-      new RunRefused({
-        reason: `"${device}" is not a simulator device of xct.config.ts; simulators: ${simulators.join(', ') || 'none'}`,
-      }),
-  })
 
 const runAndReport = Effect.fn('runAndReport')(function* (
   request: RunTestsRequest,
@@ -618,6 +543,26 @@ const list = Command.make(
   ),
 )
 
+const doctor = Command.make(
+  'doctor',
+  {},
+  Effect.fn('xct doctor')(function* () {
+    const path = yield* Path.Path
+    const { file, checks } = yield* CheckSetupUseCase.use(useCase =>
+      useCase.execute(path.resolve('.')),
+    ).pipe(Effect.mapError(refuse))
+    yield* Console.log(formatSetupChecks(file, checks))
+    const problems = checks.filter(check => check.level === 'failure').length
+    if (problems > 0) {
+      return yield* new SetupNotReady({ problems })
+    }
+  }, Effect.provide(CheckSetupUseCase.layer)),
+).pipe(
+  Command.withDescription(
+    'Check xct.config.ts and that this Mac has what it names: Xcode, runtimes, models, devices, projects and schemes; nothing is built, booted or created.',
+  ),
+)
+
 const sim = Command.make(
   'sim',
   {
@@ -804,7 +749,7 @@ const xct = Command.make(
         )
       : Effect.void,
   ),
-  Command.withSubcommands([watch, list, sim]),
+  Command.withSubcommands([watch, list, doctor, sim]),
 )
 
 Bun.plugin({
@@ -823,6 +768,8 @@ Command.runWith(xct, { version: packageJson.version })(
       XcodebuildSchemeCatalog,
       SimctlSimulatorPool,
       SimctlSimulatorScreens,
+      XcodebuildToolchain,
+      DevicectlPairedDevices,
       Layer.mergeAll(XcodebuildTestRunner, LastFailedTestsFile).pipe(
         Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: XCT_CACHES })),
       ),

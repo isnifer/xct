@@ -43,6 +43,7 @@ layer(Layer.provideMerge(XctConfigFile, BunServices.layer))(
         })
 
         expect(yield* find(`${root}/App/Sources/Feature`)).toStrictEqual({
+          file: `${root}/App/xct.config.ts`,
           directory: `${root}/App`,
           config: {
             macs: { mac: {} },

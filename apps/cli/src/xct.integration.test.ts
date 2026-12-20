@@ -1051,6 +1051,110 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'says with xct doctor that a configuration is ready: Xcode, each simulator and its runtime, each run and its scheme, and exits with 0',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xctIn(APP, 'doctor')
+
+        expect([exitCode, stdout.split('\n')]).toStrictEqual([
+          0,
+          [
+            ` ${resolve(APP)}/xct.config.ts`,
+            ' ✓ xct.config.ts: is a valid configuration',
+            expect.stringMatching(/^ ✓ Xcode: Xcode \d+/),
+            expect.stringMatching(
+              /^ ✓ device apple-tv: simulator Apple TV 4K \(3rd generation\) · tvOS \d+/,
+            ),
+            expect.stringMatching(/^ ✓ device iphone: simulator iPhone 18 Pro · iOS \d+/),
+            ' ✓ run ui: App on iphone, apple-tv',
+            ' ✓ run ui-failing: App on iphone, apple-tv',
+            '',
+            ' ready',
+            '',
+          ],
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'says with xct doctor what this Mac lacks of a configuration, warns of a device no run tests on, and exits with 78',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const project = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+        yield* fileSystem.makeDirectory(`${project}/Empty`)
+        yield* fileSystem.writeFileString(
+          `${project}/xct.config.ts`,
+          `export default {
+  macs: { mac: {}, studio: {} },
+  simulators: { ghost: { platform: 'iOS', model: 'iPhone 1' } },
+  physicalDevices: { phone: { platform: 'iOS', udid: '00000000-0000000000000000' } },
+  runs: [
+    { name: 'gone', project: 'Gone.xcodeproj', scheme: 'App', devices: ['mac', 'ghost', 'phone'] },
+    { name: 'nope', package: '${resolve(SAMPLE)}', scheme: 'Nope', devices: ['mac'] },
+    { name: 'empty', package: 'Empty', devices: ['mac'] },
+  ],
+}
+`,
+        )
+        const { stdout, exitCode } = yield* xctIn(project, 'doctor')
+
+        expect([exitCode, stdout.split('\n').slice(3)]).toStrictEqual([
+          78,
+          [
+            expect.stringMatching(
+              /^ × device ghost: no iOS runtime has the model "iPhone 1"; set model to one of: /,
+            ),
+            ' ✓ device mac: this Mac',
+            ' × device phone: 00000000-0000000000000000 is not paired with this Mac: pair it in Xcode > Window > Devices and Simulators, or fix the udid (xcrun devicectl list devices shows the paired ones)',
+            " ! device studio: no run tests on it: add it to a run's devices, or remove it",
+            ' ✓ device studio: this Mac',
+            ` × run gone: ${project}/Gone.xcodeproj does not exist; paths are relative to xct.config.ts`,
+            expect.stringMatching(/^ × run nope: no scheme "Nope"; there are: .*Sample/),
+            expect.stringMatching(
+              new RegExp(`^ × run empty: cannot list the schemes in ${project}/Empty: `),
+            ),
+            '',
+            ' 5 problems',
+            '',
+          ],
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'says with xct doctor that a configuration is not valid, or that there is none, and exits with 78',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const invalid = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+        yield* fileSystem.writeFileString(
+          `${invalid}/xct.config.ts`,
+          "export default { macs: { mac: {} }, runs: [{ name: 'Bad Name', devices: ['mac'] }] }\n",
+        )
+        const refused = yield* xctIn(invalid, 'doctor')
+        const missing = yield* xctIn(yield* fileSystem.makeTempDirectoryScoped(), 'doctor')
+
+        expect([
+          refused.exitCode,
+          refused.stdout.split('\n')[1],
+          refused.stdout.trimEnd().split('\n').at(-1),
+          missing.exitCode,
+          missing.stderr.includes('no xct.config.ts in'),
+        ]).toStrictEqual([
+          78,
+          ` × xct.config.ts: ${invalid}/xct.config.ts is not a valid configuration:`,
+          ' 1 problem',
+          78,
+          true,
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'refuses an --output-file of another kind or of a reporter not chosen, and exits with 1',
     () =>
       Effect.gen(function* () {

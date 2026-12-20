@@ -9,7 +9,8 @@ import type SimulatorRuntimeMissing from '#application/errors/SimulatorRuntimeMi
 /**
  * The simulators the runs test on. `reserve` gives a simulator of the device, set up as its settings say, that no other
  * xct uses and that is none of `taken`, the ones this xct already tests on: the device's own simulator, else its next
- * copy (`Team iPad 2`). When the scope closes the simulator is shut down.
+ * copy (`Team iPad 2`). When the scope closes the simulator is shut down. `find` says which simulator a device would
+ * reserve first, and on which runtime, without creating or booting it.
  */
 export default class SimulatorPool extends Context.Service<
   SimulatorPool,
@@ -28,6 +29,16 @@ export default class SimulatorPool extends Context.Service<
       },
       SimulatorRuntimeMissing | SimulatorModelMissing,
       Scope.Scope
+    >
+    readonly find: (device: typeof Simulator.Type) => Effect.Effect<
+      {
+        readonly name: string
+        /** `iOS 27.3`. */
+        readonly runtime: string
+        /** False when the first run creates it. */
+        readonly exists: boolean
+      },
+      SimulatorRuntimeMissing | SimulatorModelMissing
     >
   }
 >()('@xct/application/ports/SimulatorPool') {}

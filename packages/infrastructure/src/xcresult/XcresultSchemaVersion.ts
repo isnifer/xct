@@ -3,9 +3,7 @@ import * as Schema from 'effect/Schema'
 import * as SchemaGetter from 'effect/SchemaGetter'
 import * as SchemaIssue from 'effect/SchemaIssue'
 import * as SemVer from 'effect/SemVer'
-
-/** The first schema version with the source location of a failure; the fields xct reads exist in every version. */
-const SOURCE_LOCATIONS_SINCE = SemVer.parseUnsafe('0.3.0')
+import sourceLocationsSince from './sourceLocationsSince'
 
 /** The help wraps its lines anywhere, so it is read as words: `Default schema version: 0.5.0.` */
 const findDefaultVersion = (help: string) => {
@@ -38,7 +36,7 @@ const XcresultSchemaVersion = Schema.String.pipe(
     encode: SchemaGetter.forbidden(() => 'xct never writes the help of xcresulttool'),
   }),
   Schema.decodeTo(Schema.SemVer, {
-    decode: SchemaGetter.transform(offered => SemVer.min(offered, SOURCE_LOCATIONS_SINCE)),
+    decode: SchemaGetter.transform(offered => SemVer.min(offered, sourceLocationsSince)),
     encode: SchemaGetter.forbidden(() => 'xct never writes the help of xcresulttool'),
   }),
 )

@@ -22,7 +22,7 @@ const KNOWN_FAILURES: ReadonlyArray<{ readonly text: string; readonly hint: stri
   },
   {
     text: 'Unable to find a device matching the provided destination specifier',
-    hint: 'xcodebuild cannot see the device. A physical device must be paired, unlocked and reachable.',
+    hint: 'xcodebuild cannot see the device. Run xct doctor; a physical device must be paired, unlocked and reachable.',
   },
 ]
 

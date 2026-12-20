@@ -37,6 +37,7 @@ const showScreen = (
           Layer.succeed(XctConfigSource, {
             find: () =>
               Effect.map(decodeXctConfig(CONFIG, '/work/xct.config.ts'), config => ({
+                file: '/work/xct.config.ts',
                 directory: '/work',
                 config,
               })).pipe(Effect.orDie),
