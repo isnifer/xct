@@ -99,7 +99,7 @@ const pressCtrlCAfterTheFirstTest = (run: string, times: number) =>
       yield* TestClock.withLive(Effect.sleep(SECOND_PRESS_DELAY))
       process.kill(-Number(handle.pid), 'SIGINT')
     }
-    const [took, exitCode] = yield* Effect.timed(handle.exitCode)
+    const [took, exitCode] = yield* TestClock.withLive(Effect.timed(handle.exitCode))
     return {
       stdout: stripVTControlCharacters(yield* Fiber.join(stdout)),
       stderr: stripVTControlCharacters(yield* Fiber.join(stderr)),
