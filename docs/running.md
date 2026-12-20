@@ -23,8 +23,10 @@ xct --help                        # every flag
 
 Each suite gets a line when its run ends: `✓` or `×`, the run and device, the counts and the duration. Under a failed
 suite come its failed tests, and under a passing one its slow tests, those over the run's `slowTestThreshold`. Then
-every failure with its message, the line it failed on and what Xcode attached to it; the log of the run; and the counts
-of all runs: passed, failed, flaky, skipped and the duration split into build and tests.
+every failure with its message, the line it failed on and what Xcode attached to it, and a hint under the failures xct
+recognises: a test over its time allowance, the Keychain without a host app, a snapshot that does not match or was not
+recorded on CI, a test runner that exited, a device xcodebuild cannot find; the log of the run; and the counts of all
+runs: passed, failed, flaky, skipped and the duration split into build and tests.
 
 ## Snapshots
 

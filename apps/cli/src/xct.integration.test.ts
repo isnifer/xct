@@ -289,6 +289,27 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'writes a hint under a snapshot that does not match its reference',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const references = `${SNAPSHOTS}/Tests/SnapshotsTests/__Snapshots__`
+        yield* fileSystem.remove(references, { recursive: true, force: true })
+        yield* xctIn(SNAPSHOTS)
+        yield* fileSystem.writeFileString(
+          `${references}/GreetingTests/testGreets.1.txt`,
+          'Hello, someone else',
+        )
+        const { stdout } = yield* xctIn(SNAPSHOTS)
+
+        expect(stdout.split('\n').filter(line => line.startsWith('  hint: '))).toStrictEqual([
+          '  hint: If the change is intended, run xct -u to rewrite the reference; otherwise fix the code the snapshot shows.',
+        ])
+      }).pipe(Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'tests only the tests a filter names, and gives xcodebuild the arguments after --',
     () =>
       Effect.gen(function* () {

@@ -2,6 +2,7 @@ import { styleText } from 'node:util'
 import type RunReport from '@xct/domain/entities/RunReport'
 import type Issue from '@xct/domain/value-objects/Issue'
 import * as Duration from 'effect/Duration'
+import findHint from './findHint'
 import formatCounts from './formatCounts'
 import formatDuration from './formatDuration'
 import formatLineCoverage from './formatLineCoverage'
@@ -16,15 +17,20 @@ import markOf from './markOf'
 export default function formatRunReport(report: RunReport, directory: string): string {
   const relative = (file: string) =>
     file.startsWith(`${directory}/`) ? file.slice(directory.length + 1) : file
-  const describe = (issue: Issue) =>
-    styleText('red', issue.message)
-    + (issue.location === null
-      ? ''
-      : `\n${styleText('dim', '  ❯ ')}${[
-          relative(issue.location.file),
-          issue.location.line,
-          ...(issue.location.column === null ? [] : [issue.location.column]),
-        ].join(':')}`)
+  const describe = (issue: Issue) => {
+    const hint = findHint(issue.message)
+    return (
+      styleText('red', issue.message)
+      + (issue.location === null
+        ? ''
+        : `\n${styleText('dim', '  ❯ ')}${[
+            relative(issue.location.file),
+            issue.location.line,
+            ...(issue.location.column === null ? [] : [issue.location.column]),
+          ].join(':')}`)
+      + (hint === null ? '' : `\n${styleText('yellow', '  hint: ')}${hint}`)
+    )
+  }
   const title = `${report.name} ${styleText('dim', `· ${report.scheme} · ${report.destination}`)}`
 
   if (report.outcome === 'buildFailed') {

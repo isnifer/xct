@@ -140,6 +140,55 @@ describe(formatRunReport, () => {
     },
   )
 
+  it.each([
+    'Test exceeded execution time allowance of 60 seconds',
+    'Error Domain=NSOSStatusErrorDomain Code=-34018',
+    'Snapshot does not match reference.',
+    'No reference was found on disk. New snapshot was not recorded because recording is disabled',
+    'The test runner exited with code 0 before finishing running tests.',
+    'Unable to find a device matching the provided destination specifier: { id:1 }',
+  ])('writes a hint under a failure xct recognises: %s', message => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          tests: [test('ArithmeticTests/testAdds()', { status: 'failed', issues: [twoAndTwo] })],
+          errors: [Issue.make({ message, location: null })],
+        }),
+      )
+        .split('\n')
+        .filter(line => line.startsWith('  hint: ')),
+    ).toHaveLength(1)
+  })
+
+  it('writes the hint under the failure and where it happened', () => {
+    expect(
+      textOf(
+        RunReport.make({
+          ...run,
+          tests: [
+            test('GreetingTests/testGreets()', {
+              status: 'failed',
+              issues: [
+                Issue.make({
+                  message: 'Snapshot does not match reference.',
+                  location: twoAndTwo.location,
+                }),
+              ],
+            }),
+          ],
+        }),
+      )
+        .split('\n')
+        .slice(5, 9),
+    ).toStrictEqual([
+      'FAIL SampleTests/GreetingTests/testGreets()',
+      'Snapshot does not match reference.',
+      '  ❯ Tests/SampleTests/ArithmeticTests.swift:7',
+      '  hint: If the change is intended, run xct -u to rewrite the reference; otherwise fix the code the snapshot shows.',
+    ])
+  })
+
   it('writes each failed test with what failed, where in the project, and what it attached', () => {
     expect(
       textOf(
