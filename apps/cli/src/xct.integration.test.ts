@@ -132,6 +132,7 @@ const startWatch = (...args: ReadonlyArray<string>) =>
       output,
     })),
   )
+const blankTimes = (xml: string) => xml.replaceAll(/time="[\d.]+"/g, 'time=""')
 const testsLines = (stdout: string) =>
   stripVTControlCharacters(stdout)
     .split('\n')
@@ -229,10 +230,10 @@ describe('xct', () => {
     'tells swift-snapshot-testing to rewrite the snapshots that do not match with -u and --update',
     () =>
       Effect.gen(function* () {
-        const runs = yield* Effect.all(
-          ['-u', '--update'].map(flag =>
-            xct('--run', 'sample', flag, 'ArithmeticTests/testFailsOnPurpose'),
-          ),
+        const runs = yield* Effect.forEach(
+          ['-u', '--update'],
+          flag => xct('--run', 'sample', flag, 'ArithmeticTests/testFailsOnPurpose'),
+          { concurrency: 1 },
         )
 
         expect(
@@ -719,6 +720,145 @@ describe('xct', () => {
         ])
       }),
     BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'writes with --reporter json one JSON document of the runs, each failed test with where it failed, and nothing else on standard output',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--reporter', 'json', '--run', 'failing')
+        const document = JSON.parse(stdout)
+
+        expect([
+          exitCode,
+          document.success,
+          document.runs.map((run: { name: string; outcome: string }) => [run.name, run.outcome]),
+          document.runs[0].tests.length,
+          document.runs[0].tests
+            .filter((test: { status: string }) => test.status === 'failed')
+            .map((test: { id: string; issues: ReadonlyArray<{ file: string; line: number }> }) => [
+              test.id,
+              test.issues.map(issue => `${issue.file.split('/Fixtures/Sample/')[1]}:${issue.line}`),
+            ]),
+        ]).toStrictEqual([
+          1,
+          false,
+          [['failing · mac', 'failed']],
+          10,
+          [
+            [
+              'SampleTests/ArithmeticTests/testFailsOnPurpose()',
+              ['Tests/SampleTests/ArithmeticTests.swift:7'],
+            ],
+            [
+              'SampleTests/Addition/failsOnPurpose()',
+              ['Tests/SampleTests/SwiftTestingTests.swift:8'],
+            ],
+          ],
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'writes with --reporter junit JUnit XML: a testsuite per run, a testcase per test with its failure or skipped',
+    () =>
+      Effect.gen(function* () {
+        const { stdout, exitCode } = yield* xct('--reporter', 'junit', '--run', 'failing')
+        const lines = blankTimes(stdout).split('\n')
+
+        expect([
+          exitCode,
+          lines.slice(0, 3),
+          lines.filter(line => line.startsWith('    <testcase')).length,
+          lines
+            .filter(line => line.startsWith('      <failure '))
+            .map(line => line.slice(0, line.indexOf('">') + 2)),
+          lines.filter(line => line === '      <skipped/>').length,
+        ]).toStrictEqual([
+          1,
+          [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<testsuites name="xct" tests="10" failures="2" errors="0" skipped="2" time="">',
+            '  <testsuite name="failing · mac" tests="10" failures="2" errors="0" skipped="2" time="">',
+          ],
+          10,
+          [
+            '      <failure message="XCTAssertEqual failed: (&quot;4&quot;) is not equal to (&quot;5&quot;) - two and two">',
+            '      <failure message="Expectation failed: Sample.add(1, 1) == 3">',
+          ],
+          2,
+        ])
+      }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'writes the human report to standard error while json writes to standard output, and junit to the file --output-file names',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const file = `${yield* fileSystem.makeTempDirectoryScoped()}/reports/junit.xml`
+        const { stdout, stderr, exitCode } = yield* xct(
+          '--reporter',
+          'default',
+          '--reporter',
+          'json',
+          '--reporter',
+          'junit',
+          '--output-file',
+          `junit=${file}`,
+          '--run',
+          'failing',
+        )
+
+        expect([
+          exitCode,
+          JSON.parse(stdout).runs.length,
+          stderr.split('\n').filter(line => line.startsWith(' Tests')),
+          blankTimes(yield* fileSystem.readFileString(file)).split('\n')[1],
+        ]).toStrictEqual([
+          1,
+          1,
+          [' Tests     2 failed | 6 passed | 2 skipped (10)'],
+          '<testsuites name="xct" tests="10" failures="2" errors="0" skipped="2" time="">',
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'refuses an --output-file of another kind or of a reporter not chosen, and json and junit both on standard output, and exits with 1',
+    () =>
+      Effect.gen(function* () {
+        const refusals = [
+          {
+            args: ['--reporter', 'json', '--output-file', 'html=report.html'],
+            message:
+              'Invalid value for flag --output-file: "html=report.html". Expected: json=<path> or junit=<path>',
+          },
+          {
+            args: ['--output-file', 'json=report.json'],
+            message: '--output-file json=<path> needs --reporter json',
+          },
+          {
+            args: ['--reporter', 'json', '--reporter', 'junit'],
+            message:
+              'json and junit cannot both write to standard output: give one an --output-file',
+          },
+        ]
+        const outcomes = yield* Effect.forEach(
+          refusals,
+          ({ args, message }) =>
+            Effect.map(xct(...args, '--run', 'sample'), ({ stdout, stderr, exitCode }) => [
+              exitCode,
+              `${stdout}${stderr}`.includes(message),
+            ]),
+          { concurrency: 1 },
+        )
+
+        expect(outcomes).toStrictEqual(refusals.map(() => [1, true]))
+      }),
   )
 
   it.effect.skipIf(isOff)('refuses --iterations under 2 and exits with 1', () =>

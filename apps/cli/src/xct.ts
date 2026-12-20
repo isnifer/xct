@@ -48,13 +48,21 @@ import * as ChildProcess from 'effect/process/ChildProcess'
 import type { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Queue from 'effect/Queue'
 import * as Runtime from 'effect/Runtime'
+import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
+import ReportNotWritten from '#cli/errors/ReportNotWritten'
 import RunRefused from '#cli/errors/RunRefused'
 import RunsNotPassed from '#cli/errors/RunsNotPassed'
+import chooseReporters from '#cli/report/chooseReporters'
+import DocumentReporter from '#cli/report/DocumentReporter'
 import formatAttempt from '#cli/report/formatAttempt'
+import formatJsonReport from '#cli/report/formatJsonReport'
+import formatJunitReport from '#cli/report/formatJunitReport'
 import formatRunReport from '#cli/report/formatRunReport'
 import formatRunsSummary from '#cli/report/formatRunsSummary'
 import formatSuites from '#cli/report/formatSuites'
+import HumanReporter from '#cli/report/HumanReporter'
+import OutputFile from '#cli/report/OutputFile'
 import trackProgress from '#cli/report/trackProgress'
 import openSimulatorPane from '#cli/rex/openSimulatorPane'
 import formatScreenFrame from '#cli/sim/formatScreenFrame'
@@ -105,16 +113,50 @@ const selection = {
     ),
     Flag.withDefault(false),
   ),
-  reporter: Flag.Literals('reporter', ['default', 'verbose', 'minimal']).pipe(
+  reporters: Flag.Literals('reporter', [
+    ...HumanReporter.literals,
+    ...DocumentReporter.literals,
+  ]).pipe(
     Flag.withDescription(
-      'default: a line per suite as each run ends; verbose: a line per test as it finishes; minimal: only what failed and the counts.',
+      'default: a line per suite as each run ends; verbose: a line per test as it finishes; minimal: only what failed and the counts; json: one JSON document of every run once all are done; junit: JUnit XML of every run once all are done. Repeat for several; while json or junit writes to standard output, the others write to standard error.',
     ),
-    Flag.withDefault('default'),
+    Flag.atLeast(0),
+  ),
+  outputFiles: Flag.String('output-file').pipe(
+    Flag.withDescription(
+      'Where the json or junit reporter writes instead of standard output, as json=<path> or junit=<path>; repeat for both.',
+    ),
+    Flag.filterMap(Schema.decodeUnknownOption(OutputFile), () => 'json=<path> or junit=<path>'),
+    Flag.atLeast(0),
   ),
   passWithNoTests: Flag.Boolean('pass-with-no-tests').pipe(
     Flag.withDescription('Exit with 0 when no test matches.'),
     Flag.withDefault(false),
   ),
+}
+
+const validateReporters = ({
+  reporters,
+  outputFiles,
+}: {
+  readonly reporters: ReadonlyArray<HumanReporter | DocumentReporter>
+  readonly outputFiles: ReadonlyArray<OutputFile>
+}) => {
+  const { documents } = chooseReporters(reporters, outputFiles)
+  const named = outputFiles.map(([reporter]) => reporter)
+  const unchosen = named.find(reporter =>
+    documents.every(document => document.reporter !== reporter),
+  )
+  const twice = named.find((reporter, index) => named.indexOf(reporter) !== index)
+  const message =
+    unchosen !== undefined
+      ? `--output-file ${unchosen}=<path> needs --reporter ${unchosen}`
+      : twice !== undefined
+        ? `--output-file names ${twice} twice`
+        : documents.filter(document => document.file === null).length > 1
+          ? 'json and junit cannot both write to standard output: give one an --output-file'
+          : null
+  return message === null ? Effect.void : Effect.fail(new CliError.ValidationError({ message }))
 }
 
 /** What xct says when it cannot do what the command line asks, as it is. */
@@ -187,11 +229,18 @@ const refuse = (
 
 const runAndReport = Effect.fn('runAndReport')(function* (
   request: RunTestsRequest,
-  reporter: 'default' | 'verbose' | 'minimal',
+  chosen: {
+    readonly reporters: ReadonlyArray<HumanReporter | DocumentReporter>
+    readonly outputFiles: ReadonlyArray<OutputFile>
+  },
   onSimulatorReserved: (
     reserved: SimulatorReserved,
   ) => Effect.Effect<void, never, ChildProcessSpawner>,
 ) {
+  const reporters = chooseReporters(chosen.reporters, chosen.outputFiles)
+  const show = reporters.documents.some(document => document.file === null)
+    ? Console.error
+    : Console.log
   const session = yield* Effect.gen(function* () {
     const events = yield* RunEvents
     const useCase = yield* RunTestsUseCase
@@ -200,16 +249,21 @@ const runAndReport = Effect.fn('runAndReport')(function* (
       Stream.runForEach(event =>
         Match.valueTags(event, {
           TestAttempted: ({ run, attempt }) =>
-            Match.value(reporter).pipe(
-              Match.when('verbose', () => Console.log(formatAttempt(run, attempt))),
-              Match.when('default', () =>
-                Effect.flatMap(Clock.currentTimeMillis, now => {
-                  const line = progress(run, attempt, now)
-                  return line === null ? Effect.void : Console.log(line)
-                }),
-              ),
-              Match.when('minimal', () => Effect.void),
-              Match.exhaustive,
+            Effect.forEach(
+              reporters.human,
+              reporter =>
+                Match.value(reporter).pipe(
+                  Match.when('verbose', () => show(formatAttempt(run, attempt))),
+                  Match.when('default', () =>
+                    Effect.flatMap(Clock.currentTimeMillis, now => {
+                      const line = progress(run, attempt, now)
+                      return line === null ? Effect.void : show(line)
+                    }),
+                  ),
+                  Match.when('minimal', () => Effect.void),
+                  Match.exhaustive,
+                ),
+              { concurrency: 1, discard: true },
             ),
           SimulatorCopyTaken: ({ device, simulator, copy }) =>
             Console.error(
@@ -219,13 +273,18 @@ const runAndReport = Effect.fn('runAndReport')(function* (
           LiveProgressLost: ({ reason }) =>
             Console.error(`xct: the tests are reported when the run ends: ${reason}`),
           RunFinished: ({ report }) =>
-            Console.log(
-              [
-                ...(reporter === 'default' && report.tests.length > 0
-                  ? [formatSuites(report)]
-                  : []),
-                formatRunReport(report, request.start, reporter === 'minimal'),
-              ].join('\n'),
+            Effect.forEach(
+              reporters.human,
+              reporter =>
+                show(
+                  [
+                    ...(reporter === 'default' && report.tests.length > 0
+                      ? [formatSuites(report)]
+                      : []),
+                    formatRunReport(report, request.start, reporter === 'minimal'),
+                  ].join('\n'),
+                ),
+              { concurrency: 1, discard: true },
             ),
         }),
       ),
@@ -250,8 +309,29 @@ const runAndReport = Effect.fn('runAndReport')(function* (
     Effect.mapError(refuse),
   )
   if (new Set(reports.map(report => report.destination)).size > 1) {
-    yield* Console.log(formatRunsSummary(reports, took, reporter === 'minimal'))
+    yield* Effect.forEach(
+      reporters.human,
+      reporter => show(formatRunsSummary(reports, took, reporter === 'minimal')),
+      { concurrency: 1, discard: true },
+    )
   }
+  const fileSystem = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* Effect.forEach(
+    reporters.documents,
+    ({ reporter, file }) => {
+      const document = { json: formatJsonReport, junit: formatJunitReport }[reporter](reports)
+      return file === null
+        ? Console.log(document)
+        : fileSystem.makeDirectory(path.dirname(file), { recursive: true }).pipe(
+            Effect.andThen(fileSystem.writeFileString(file, `${document}\n`)),
+            Effect.mapError(
+              error => new ReportNotWritten({ reporter, file, reason: error.message }),
+            ),
+          )
+    },
+    { concurrency: 1, discard: true },
+  )
   return reports
 })
 
@@ -266,7 +346,8 @@ const watch = Command.make(
     runs,
     devices,
     physical,
-    reporter,
+    reporters,
+    outputFiles,
     passWithNoTests,
   }) {
     const path = yield* Path.Path
@@ -355,7 +436,7 @@ const watch = Command.make(
 
     let request = all
     for (;;) {
-      const reports = yield* runAndReport(request, reporter, showInRex)
+      const reports = yield* runAndReport(request, { reporters, outputFiles }, showInRex)
       if (worstOutcome(reports) === 'interrupted') {
         return yield* new RunsNotPassed({ outcome: 'interrupted' })
       }
@@ -406,6 +487,7 @@ const watch = Command.make(
   Command.withDescription(
     'Run the tests, then again on every file change; keys: a all, f failed, u update snapshots, q quit.',
   ),
+  Command.validate(input => validateReporters(input)),
 )
 
 const sim = Command.make(
@@ -543,7 +625,8 @@ const xct = Command.make(
     runs,
     devices,
     physical,
-    reporter,
+    reporters,
+    outputFiles,
     passWithNoTests,
     bail,
     retry,
@@ -572,7 +655,7 @@ const xct = Command.make(
           filters,
           xcodebuildArgs,
         }),
-        reporter,
+        { reporters, outputFiles },
         () => Effect.void,
       ),
     )
@@ -585,6 +668,7 @@ const xct = Command.make(
   Command.withDescription(
     'Run XCTest and Swift Testing tests of Apple platform projects, like vitest.',
   ),
+  Command.validate(input => validateReporters(input)),
   Command.validate(({ retry, repeat }) =>
     retry !== null && repeat !== null
       ? Effect.fail(
