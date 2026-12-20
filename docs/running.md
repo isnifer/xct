@@ -117,7 +117,8 @@ skips the tests a cancelled run does not finish.
 - `0`: every test passed.
 - `1`: a test failed (`--bail` included), no test matched the filters, or the command line is wrong.
 - `2`: the build failed.
-- `74`: the runs ended, but the json or junit report could not be written.
+- `74`: a file could not be written, a full disk the usual reason, and xct names it and why: a log or another file of
+  a run, which stops every run and the xcodebuild it started, or the json or junit report once the runs ended.
 - `78`: the configuration is wrong, or this Mac lacks what it names; `xct doctor` says what.
 - `130`: interrupted with Ctrl-C.
 

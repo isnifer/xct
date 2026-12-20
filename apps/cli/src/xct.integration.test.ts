@@ -1,7 +1,9 @@
+import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import { describe, expect, it } from '@effect/vitest'
+import projectArtifactsFolder from '@xct/infrastructure/xcodebuild/projectArtifactsFolder'
 import * as Deferred from 'effect/Deferred'
 import * as Duration from 'effect/Duration'
 import * as Effect from 'effect/Effect'
@@ -9,6 +11,7 @@ import * as Fiber from 'effect/Fiber'
 import * as FileSystem from 'effect/FileSystem'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
+import * as Schedule from 'effect/Schedule'
 import * as Stream from 'effect/Stream'
 import * as TestClock from 'effect/testing/TestClock'
 
@@ -54,6 +57,8 @@ const xctIn = (directory: string, ...args: ReadonlyArray<string>) =>
   xctWith({ directory, env: {} }, args)
 const xct = (...args: ReadonlyArray<string>) => xctIn(SAMPLE, ...args)
 const REPOSITORY = resolve(`${import.meta.dirname}/../../..`)
+/** The tests have run a while: xcodebuild writes its log as they go. */
+const FILL_AFTER_TESTS_START = Duration.seconds(2)
 /** A person presses Ctrl-C again a moment after xct says it is stopping, not at once. */
 const SECOND_PRESS_DELAY = Duration.seconds(1)
 
@@ -144,6 +149,19 @@ const startWatch = (...args: ReadonlyArray<string>) =>
     })),
   )
 const SAMPLE_REPORTS = `${resolve(SAMPLE)}/.xct`
+/** The folder of xct's caches, where each project's logs and artifacts are. */
+const XCT_CACHES = `${homedir()}/Library/Caches/xct`
+/** A copy of the Sample fixture in a folder of its own, so its caches are its own too: the folder. */
+const copySample = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem
+  const project = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+  yield* Effect.forEach(
+    ['Package.swift', 'Sources', 'Tests', 'xct.config.ts'],
+    entry => fileSystem.copy(`${SAMPLE}/${entry}`, `${project}/${entry}`),
+    { concurrency: 1 },
+  )
+  return project
+})
 const blankVarying = (xml: string) =>
   xml.replaceAll(/ (time|timestamp|hostname)="[^"]*"/g, ' $1=""')
 const testsLines = (stdout: string) =>
@@ -1199,6 +1217,135 @@ describe('xct', () => {
           true,
           true,
           ['done flaky · mac: 8 passed', 'done 8 passed'],
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'stops with the folder it cannot write and why, before building, and exits with 74',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const project = yield* copySample
+        const caches = `${XCT_CACHES}/${projectArtifactsFolder(project)}`
+        yield* Effect.acquireRelease(
+          fileSystem
+            .makeDirectory(caches, { recursive: true })
+            .pipe(Effect.andThen(fileSystem.chmod(caches, 0o555))),
+          () =>
+            fileSystem
+              .chmod(caches, 0o755)
+              .pipe(Effect.andThen(fileSystem.remove(caches, { recursive: true })), Effect.orDie),
+        )
+
+        const { stdout, stderr, exitCode } = yield* xctIn(project, '--run', 'sample')
+
+        expect([exitCode, stdout, stderr]).toStrictEqual([
+          74,
+          '',
+          `\nERROR\n  cannot write ${caches}/sample-mac: EACCES: permission denied, mkdir '${caches}/sample-mac'\n`,
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'stops with the log it cannot write once the disk fills up while the tests run, leaves no xcodebuild running, and exits with 74',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const project = yield* copySample
+        const scratch = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+        const volume = `${scratch}/volume`
+        const derivedData = `${scratch}/DerivedData`
+        yield* Effect.acquireRelease(
+          Effect.all(
+            [
+              spawner.exitCode(
+                ChildProcess.make('hdiutil', [
+                  'create',
+                  '-size',
+                  '100m',
+                  '-fs',
+                  'APFS',
+                  '-volname',
+                  'xct-full-disk',
+                  '-quiet',
+                  `${scratch}/volume.dmg`,
+                ]),
+              ),
+              spawner.exitCode(
+                ChildProcess.make('hdiutil', [
+                  'attach',
+                  `${scratch}/volume.dmg`,
+                  '-nobrowse',
+                  '-quiet',
+                  '-mountpoint',
+                  volume,
+                ]),
+              ),
+            ],
+            { concurrency: 1 },
+          ),
+          () =>
+            spawner
+              .exitCode(ChildProcess.make('hdiutil', ['detach', volume, '-force', '-quiet']))
+              .pipe(Effect.orDie),
+        )
+        const caches = `${XCT_CACHES}/${projectArtifactsFolder(project)}`
+        yield* fileSystem.makeDirectory(`${volume}/project`)
+        yield* fileSystem.makeDirectory(derivedData)
+        yield* fileSystem.symlink(derivedData, `${volume}/project/DerivedData`)
+        yield* Effect.acquireRelease(fileSystem.symlink(`${volume}/project`, caches), () =>
+          fileSystem.remove(caches).pipe(Effect.orDie),
+        )
+        const testing = `test-without-building.*${caches}/DerivedData`
+
+        const running = yield* spawner.spawn(
+          ChildProcess.make(`${import.meta.dirname}/../dist/xct`, ['--run', 'slow'], {
+            cwd: project,
+          }),
+        )
+        const stderr = yield* Stream.mkString(Stream.decodeText(running.stderr)).pipe(
+          Effect.forkScoped,
+        )
+        yield* spawner.exitCode(ChildProcess.make('pgrep', ['-f', testing])).pipe(
+          Effect.repeat({
+            until: code => code === 0,
+            schedule: Schedule.spaced('200 millis'),
+            times: 600,
+          }),
+          TestClock.withLive,
+        )
+        yield* TestClock.withLive(Effect.sleep(FILL_AFTER_TESTS_START))
+        yield* Effect.forEach(
+          [1_048_576, 4096, 512],
+          blockSize =>
+            spawner.exitCode(
+              ChildProcess.make('dd', [
+                'if=/dev/zero',
+                `of=${volume}/filler-${blockSize}`,
+                `bs=${blockSize}`,
+              ]),
+            ),
+          { concurrency: 1 },
+        )
+        const exitCode = yield* running.exitCode
+
+        expect([
+          exitCode,
+          stripVTControlCharacters(yield* Fiber.join(stderr)),
+          yield* spawner.exitCode(ChildProcess.make('pgrep', ['-f', testing])),
+        ]).toStrictEqual([
+          74,
+          expect.stringMatching(
+            new RegExp(
+              `^\\nERROR\\n  cannot write ${caches}/slow-mac/[\\w.-]+: ENOSPC: no space left on device, write\\n$`,
+            ),
+          ),
+          1,
         ])
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,

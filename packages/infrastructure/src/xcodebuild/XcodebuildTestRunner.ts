@@ -1,3 +1,4 @@
+import ArtifactNotWritten from '@xct/application/errors/ArtifactNotWritten'
 import TestRunner from '@xct/application/ports/TestRunner'
 import type RunnerRequest from '@xct/application/requests/RunnerRequest'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
@@ -21,6 +22,7 @@ import * as Schema from 'effect/Schema'
 import * as Semaphore from 'effect/Semaphore'
 import * as SemVer from 'effect/SemVer'
 import * as Stream from 'effect/Stream'
+import explainPlatformError from '#infrastructure/explainPlatformError'
 import ProcessLocks from '#infrastructure/locks/ProcessLocks'
 import explainTestRunExit from '#infrastructure/xcodebuild/explainTestRunExit'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
@@ -106,8 +108,12 @@ const XcodebuildTestRunner = Layer.effect(
       const project = `${artifactsRoot.directory}/${projectArtifactsFolder(request.root)}`
       const artifacts = `${project}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
       const derivedData = yield* takeBuildFolder(project)
-      yield* fileSystem.remove(artifacts, { recursive: true, force: true })
-      yield* fileSystem.makeDirectory(artifacts, { recursive: true })
+      yield* fileSystem.remove(artifacts, { recursive: true, force: true }).pipe(
+        Effect.andThen(fileSystem.makeDirectory(artifacts, { recursive: true })),
+        Effect.mapError(
+          error => new ArtifactNotWritten({ file: artifacts, reason: explainPlatformError(error) }),
+        ),
+      )
       return {
         project,
         artifacts,
@@ -279,7 +285,10 @@ const XcodebuildTestRunner = Layer.effect(
             const { log, errors, selected } = yield* enumerateTests(request, artifacts, target)
             return TestsListed.make({ buildDuration, identifiers: selected, errors, log })
           }),
-        ).pipe(Effect.provideContext(services), Effect.orDie),
+        ).pipe(
+          Effect.provideContext(services),
+          Effect.catchTags({ PlatformError: Effect.die, SchemaError: Effect.die }),
+        ),
       run: (request, stop) =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -341,7 +350,15 @@ const XcodebuildTestRunner = Layer.effect(
                   const stream = `${artifacts}/test-stream${suffix}.json`
                   const workerBundle = `${artifacts}/test${suffix}.xcresult`
                   const log = `${artifacts}/test${suffix}.log`
-                  yield* fileSystem.writeFileString(stream, '')
+                  yield* fileSystem.writeFileString(stream, '').pipe(
+                    Effect.mapError(
+                      error =>
+                        new ArtifactNotWritten({
+                          file: stream,
+                          reason: explainPlatformError(error),
+                        }),
+                    ),
+                  )
                   const xcodebuild = yield* startXcodebuild({
                     arguments: [
                       'test-without-building',
@@ -421,7 +438,15 @@ const XcodebuildTestRunner = Layer.effect(
                     ),
                   { concurrency: 1 },
                 )
-                yield* fileSystem.writeFileString(testLog, logs.join('\n'))
+                yield* fileSystem.writeFileString(testLog, logs.join('\n')).pipe(
+                  Effect.mapError(
+                    error =>
+                      new ArtifactNotWritten({
+                        file: testLog,
+                        reason: explainPlatformError(error),
+                      }),
+                  ),
+                )
               }
               const results = yield* decodeTestResults(
                 yield* spawner.string(
@@ -508,15 +533,21 @@ const XcodebuildTestRunner = Layer.effect(
               const measured = tests.filter(
                 test => test.status === 'passed' || test.status === 'failed',
               )
-              yield* fileSystem.makeDirectory(`${project}/timings`, { recursive: true })
-              yield* fileSystem.writeFileString(
-                timingsFile,
-                yield* encodeTimings({
-                  ...timings,
-                  ...Object.fromEntries(
-                    measured.map(test => [test.id.toString(), Duration.toMillis(test.duration)]),
-                  ),
-                }),
+              const timingsText = yield* encodeTimings({
+                ...timings,
+                ...Object.fromEntries(
+                  measured.map(test => [test.id.toString(), Duration.toMillis(test.duration)]),
+                ),
+              })
+              yield* fileSystem.makeDirectory(`${project}/timings`, { recursive: true }).pipe(
+                Effect.andThen(fileSystem.writeFileString(timingsFile, timingsText)),
+                Effect.mapError(
+                  error =>
+                    new ArtifactNotWritten({
+                      file: timingsFile,
+                      reason: explainPlatformError(error),
+                    }),
+                ),
               )
 
               const stoppedEarly = yield* Deferred.isDone(stopRequested)
@@ -554,7 +585,10 @@ const XcodebuildTestRunner = Layer.effect(
               { concurrency: 'unbounded' },
             ).pipe(Stream.concat(Stream.fromEffect(stopped)))
           }),
-        ).pipe(Stream.provideContext(services), Stream.orDie),
+        ).pipe(
+          Stream.provideContext(services),
+          Stream.catchTags({ PlatformError: Stream.die, SchemaError: Stream.die }),
+        ),
     })
   }),
 )

@@ -1,8 +1,10 @@
+import ArtifactNotWritten from '@xct/application/errors/ArtifactNotWritten'
 import LastFailedTests from '@xct/application/ports/LastFailedTests'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Schema from 'effect/Schema'
+import explainPlatformError from '#infrastructure/explainPlatformError'
 import projectArtifactsFolder from '#infrastructure/xcodebuild/projectArtifactsFolder'
 import XcodebuildArtifacts from '#infrastructure/xcodebuild/XcodebuildArtifacts'
 
@@ -27,12 +29,25 @@ const LastFailedTestsFile = Layer.effect(
           : []
       }, Effect.orDie),
       write: Effect.fn('LastFailedTestsFile.write')(function* (root, folder, tests) {
-        yield* fileSystem.makeDirectory(directoryOf(root), { recursive: true })
-        yield* fileSystem.writeFileString(
-          `${directoryOf(root)}/${folder}.json`,
-          yield* encodeLastFailed(tests),
-        )
-      }, Effect.orDie),
+        const directory = directoryOf(root)
+        const file = `${directory}/${folder}.json`
+        const text = yield* encodeLastFailed(tests).pipe(Effect.orDie)
+        yield* fileSystem
+          .makeDirectory(directory, { recursive: true })
+          .pipe(
+            Effect.mapError(
+              error =>
+                new ArtifactNotWritten({ file: directory, reason: explainPlatformError(error) }),
+            ),
+          )
+        yield* fileSystem
+          .writeFileString(file, text)
+          .pipe(
+            Effect.mapError(
+              error => new ArtifactNotWritten({ file, reason: explainPlatformError(error) }),
+            ),
+          )
+      }),
     })
   }),
 )

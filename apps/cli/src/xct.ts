@@ -18,6 +18,7 @@ import type SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import RunOutcomeSeverity from '@xct/domain/value-objects/RunOutcomeSeverity'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import DevicectlPairedDevices from '@xct/infrastructure/devices/DevicectlPairedDevices'
+import explainPlatformError from '@xct/infrastructure/explainPlatformError'
 import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
 import ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
 import captureCommand from '@xct/infrastructure/process/captureCommand'
@@ -45,6 +46,7 @@ import * as Queue from 'effect/Queue'
 import * as Runtime from 'effect/Runtime'
 import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
+import FileNotWritten from '#cli/errors/FileNotWritten'
 import refuse from '#cli/errors/refuse'
 import ReportNotWritten from '#cli/errors/ReportNotWritten'
 import RunsNotPassed from '#cli/errors/RunsNotPassed'
@@ -249,7 +251,11 @@ const runAndReport = Effect.fn('runAndReport')(function* (
     Effect.catchTag('NoFailedTestToRun', () =>
       Effect.as(Console.error('no failed test to run'), [Duration.zero, []] as const),
     ),
-    Effect.mapError(refuse),
+    Effect.mapError(error =>
+      error._tag === 'ArtifactNotWritten'
+        ? new FileNotWritten({ file: error.file, reason: error.reason })
+        : refuse(error),
+    ),
   )
   if (new Set(reports.map(report => report.destination)).size > 1) {
     yield* Effect.forEach(
@@ -314,7 +320,12 @@ const runAndReport = Effect.fn('runAndReport')(function* (
         yield* fileSystem.makeDirectory(path.dirname(target), { recursive: true }).pipe(
           Effect.andThen(fileSystem.writeFileString(target, `${document}\n`)),
           Effect.mapError(
-            error => new ReportNotWritten({ reporter, file: target, reason: error.message }),
+            error =>
+              new ReportNotWritten({
+                reporter,
+                file: target,
+                reason: explainPlatformError(error),
+              }),
           ),
         )
         yield* Console.log(`${DOCUMENTS[reporter].label} report written to ${target}`)
@@ -511,7 +522,13 @@ const list = Command.make(
               xcodebuildArgs,
             }),
           ),
-        ).pipe(Effect.mapError(refuse)),
+        ).pipe(
+          Effect.mapError(error =>
+            error._tag === 'ArtifactNotWritten'
+              ? new FileNotWritten({ file: error.file, reason: error.reason })
+              : refuse(error),
+          ),
+        ),
         Effect.promise(() => stopRequested.promise).pipe(
           Effect.andThen(new RunsNotPassed({ outcome: 'interrupted' })),
         ),
@@ -541,7 +558,8 @@ const list = Command.make(
         yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true }).pipe(
           Effect.andThen(fileSystem.writeFileString(file, JSON.stringify(tests, null, 2))),
           Effect.mapError(
-            error => new ReportNotWritten({ reporter: 'json', file, reason: error.message }),
+            error =>
+              new ReportNotWritten({ reporter: 'json', file, reason: explainPlatformError(error) }),
           ),
         )
       }

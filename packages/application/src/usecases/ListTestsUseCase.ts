@@ -8,6 +8,7 @@ import type * as Path from 'effect/Path'
 import type * as Scope from 'effect/Scope'
 import chooseSteps from '#application/config/chooseSteps'
 import locateRun from '#application/config/locateRun'
+import type ArtifactNotWritten from '#application/errors/ArtifactNotWritten'
 import type NoScheme from '#application/errors/NoScheme'
 import type NothingToTest from '#application/errors/NothingToTest'
 import type SchemesUnreadable from '#application/errors/SchemesUnreadable'
@@ -32,7 +33,8 @@ import type RunEvents from '#application/services/RunEvents'
 /**
  * Lists the tests of each chosen run, built once, on its first chosen device, one run after another in the order of the
  * configuration. A simulator is reserved for its device until the caller's scope closes. What cannot be listed is
- * refused before anything builds: a missing scheme, a missing simulator runtime or model.
+ * refused before anything builds: a missing scheme, a missing simulator runtime or model. A log or another file of a run
+ * that cannot be written stops the listing.
  */
 export default class ListTestsUseCase extends Context.Service<
   ListTestsUseCase,
@@ -51,7 +53,8 @@ export default class ListTestsUseCase extends Context.Service<
       | NoScheme
       | SeveralSchemes
       | SimulatorRuntimeMissing
-      | SimulatorModelMissing,
+      | SimulatorModelMissing
+      | ArtifactNotWritten,
       Scope.Scope
     >
   }

@@ -16,6 +16,7 @@ import type * as Scope from 'effect/Scope'
 import * as Stream from 'effect/Stream'
 import chooseSteps from '#application/config/chooseSteps'
 import locateRun from '#application/config/locateRun'
+import type ArtifactNotWritten from '#application/errors/ArtifactNotWritten'
 import NoFailedTestToRun from '#application/errors/NoFailedTestToRun'
 import type NoScheme from '#application/errors/NoScheme'
 import type NothingToTest from '#application/errors/NothingToTest'
@@ -43,7 +44,7 @@ import RunEvents from '#application/services/RunEvents'
  * runs of a device one after another, each telling its attempts as they finish and ending in its report; the reports
  * come in the order of the configuration. A simulator is reserved for its lane until the caller's scope closes, so runs
  * again in that scope find it booted; a run with workers takes copies of it. What cannot run is refused before anything runs: a missing scheme, a missing simulator runtime or
- * model.
+ * model. A log or another file of a run that cannot be written stops every run.
  */
 export default class RunTestsUseCase extends Context.Service<
   RunTestsUseCase,
@@ -64,7 +65,8 @@ export default class RunTestsUseCase extends Context.Service<
       | NoScheme
       | SeveralSchemes
       | SimulatorRuntimeMissing
-      | SimulatorModelMissing,
+      | SimulatorModelMissing
+      | ArtifactNotWritten,
       Scope.Scope
     >
   }
