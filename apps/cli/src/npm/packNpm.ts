@@ -1,4 +1,5 @@
 import { chmod, cp, mkdir, rm } from 'node:fs/promises'
+import printDeclarations from '#cli/npm/printDeclarations'
 import cli from '../../package.json'
 
 const NPM = `${import.meta.dirname}/../../dist/npm`
@@ -36,6 +37,17 @@ if (launcherScript === undefined) {
 }
 await Bun.write(`${NPM}/xct/xct.js`, launcherScript)
 await chmod(`${NPM}/xct/xct.js`, 0o755)
+const index = await Bun.build({
+  entrypoints: [`${import.meta.dirname}/../index.ts`],
+  target: 'node',
+  format: 'esm',
+})
+const [indexScript] = index.outputs
+if (indexScript === undefined) {
+  throw new Error('bun build gave no index script')
+}
+await Bun.write(`${NPM}/xct/index.js`, indexScript)
+await Bun.write(`${NPM}/xct/index.d.ts`, await printDeclarations())
 await Bun.write(
   `${NPM}/xct/package.json`,
   JSON.stringify(
@@ -44,6 +56,7 @@ await Bun.write(
       ...shared,
       type: 'module',
       bin: { xct: 'xct.js' },
+      exports: { '.': { types: './index.d.ts', default: './index.js' } },
       optionalDependencies: Object.fromEntries(
         PLATFORMS.map(({ cpu }) => [`@isnifer/xct-darwin-${cpu}`, cli.version]),
       ),
