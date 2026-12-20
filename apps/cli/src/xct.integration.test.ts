@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import { describe, expect, it } from '@effect/vitest'
@@ -132,7 +133,9 @@ const startWatch = (...args: ReadonlyArray<string>) =>
       output,
     })),
   )
-const blankTimes = (xml: string) => xml.replaceAll(/time="[\d.]+"/g, 'time=""')
+const SAMPLE_REPORTS = `${resolve(SAMPLE)}/.xct`
+const blankVarying = (xml: string) =>
+  xml.replaceAll(/ (time|timestamp|hostname)="[^"]*"/g, ' $1=""')
 const testsLines = (stdout: string) =>
   stripVTControlCharacters(stdout)
     .split('\n')
@@ -723,83 +726,103 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
-    'writes with --reporter json one JSON document of the runs, each failed test with where it failed, and nothing else on standard output',
+    'writes with --reporter json one JSON document of the runs to .xct/json/output.json, as vitest writes .vitest/json/output.json, and says where',
     () =>
       Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        yield* fileSystem.remove(SAMPLE_REPORTS, { recursive: true, force: true })
         const { stdout, exitCode } = yield* xct('--reporter', 'json', '--run', 'failing')
-        const document = JSON.parse(stdout)
+        const document = JSON.parse(
+          yield* fileSystem.readFileString(`${SAMPLE_REPORTS}/json/output.json`),
+        )
 
         expect([
           exitCode,
+          stdout,
           document.success,
-          document.runs.map((run: { name: string; outcome: string }) => [run.name, run.outcome]),
-          document.runs[0].tests.length,
-          document.runs[0].tests
-            .filter((test: { status: string }) => test.status === 'failed')
-            .map((test: { id: string; issues: ReadonlyArray<{ file: string; line: number }> }) => [
-              test.id,
-              test.issues.map(issue => `${issue.file.split('/Fixtures/Sample/')[1]}:${issue.line}`),
-            ]),
+          [document.numTotalTests, document.numFailedTests, document.numPendingTests],
+          document.testResults.map((result: { name: string; status: string }) => [
+            result.name,
+            result.status,
+          ]),
+          document.testResults[0].assertionResults
+            .filter((result: { status: string }) => result.status === 'failed')
+            .map(
+              (result: {
+                fullName: string
+                meta: { issues: ReadonlyArray<{ file: string; line: number }> }
+              }) => [
+                result.fullName,
+                result.meta.issues.map(
+                  issue => `${issue.file.split('/Fixtures/Sample/')[1]}:${issue.line}`,
+                ),
+              ],
+            ),
         ]).toStrictEqual([
           1,
+          `JSON report written to ${SAMPLE_REPORTS}/json/output.json\n`,
           false,
+          [10, 2, 2],
           [['failing · mac', 'failed']],
-          10,
           [
             [
-              'SampleTests/ArithmeticTests/testFailsOnPurpose()',
+              'SampleTests ArithmeticTests testFailsOnPurpose()',
               ['Tests/SampleTests/ArithmeticTests.swift:7'],
             ],
             [
-              'SampleTests/Addition/failsOnPurpose()',
+              'SampleTests Addition failsOnPurpose()',
               ['Tests/SampleTests/SwiftTestingTests.swift:8'],
             ],
           ],
         ])
-      }),
+      }).pipe(Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
 
   it.effect.skipIf(isOff)(
-    'writes with --reporter junit JUnit XML: a testsuite per run, a testcase per test with its failure or skipped',
+    'writes with --reporter junit JUnit XML to .xct/junit/output.xml as vitest writes it: a testsuite per run, a testcase per test with its failure or skipped',
     () =>
       Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        yield* fileSystem.remove(SAMPLE_REPORTS, { recursive: true, force: true })
         const { stdout, exitCode } = yield* xct('--reporter', 'junit', '--run', 'failing')
-        const lines = blankTimes(stdout).split('\n')
+        const lines = blankVarying(
+          yield* fileSystem.readFileString(`${SAMPLE_REPORTS}/junit/output.xml`),
+        ).split('\n')
 
         expect([
           exitCode,
+          stdout,
           lines.slice(0, 3),
-          lines.filter(line => line.startsWith('    <testcase')).length,
-          lines
-            .filter(line => line.startsWith('      <failure '))
-            .map(line => line.slice(0, line.indexOf('">') + 2)),
-          lines.filter(line => line === '      <skipped/>').length,
+          lines.filter(line => line.startsWith('        <testcase ')).length,
+          lines.filter(line => line.startsWith('            <failure ')),
+          lines.filter(line => line === '            <skipped/>').length,
         ]).toStrictEqual([
           1,
+          `JUNIT report written to ${SAMPLE_REPORTS}/junit/output.xml\n`,
           [
-            '<?xml version="1.0" encoding="UTF-8"?>',
-            '<testsuites name="xct" tests="10" failures="2" errors="0" skipped="2" time="">',
-            '  <testsuite name="failing · mac" tests="10" failures="2" errors="0" skipped="2" time="">',
+            '<?xml version="1.0" encoding="UTF-8" ?>',
+            '<testsuites name="xct tests" tests="10" failures="2" errors="0" time="">',
+            '    <testsuite name="failing · mac" timestamp="" hostname="" tests="10" failures="2" errors="0" skipped="2" time="">',
           ],
           10,
           [
-            '      <failure message="XCTAssertEqual failed: (&quot;4&quot;) is not equal to (&quot;5&quot;) - two and two">',
-            '      <failure message="Expectation failed: Sample.add(1, 1) == 3">',
+            '            <failure message="XCTAssertEqual failed: (&quot;4&quot;) is not equal to (&quot;5&quot;) - two and two">',
+            '            <failure message="Expectation failed: Sample.add(1, 1) == 3',
           ],
           2,
         ])
-      }),
+      }).pipe(Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
 
   it.effect.skipIf(isOff)(
-    'writes the human report to standard error while json writes to standard output, and junit to the file --output-file names',
+    'gives every chosen reporter the runs: the report, json to .xct, and junit to the file --output-file names, each saying where it wrote',
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem
         const file = `${yield* fileSystem.makeTempDirectoryScoped()}/reports/junit.xml`
-        const { stdout, stderr, exitCode } = yield* xct(
+        const { stdout, exitCode } = yield* xct(
           '--reporter',
           'default',
           '--reporter',
@@ -811,24 +834,32 @@ describe('xct', () => {
           '--run',
           'failing',
         )
+        const lines = stdout.split('\n')
 
         expect([
           exitCode,
-          JSON.parse(stdout).runs.length,
-          stderr.split('\n').filter(line => line.startsWith(' Tests')),
-          blankTimes(yield* fileSystem.readFileString(file)).split('\n')[1],
+          lines.filter(line => line.startsWith(' Tests')),
+          lines.slice(-3),
+          JSON.parse(yield* fileSystem.readFileString(`${SAMPLE_REPORTS}/json/output.json`))
+            .numTotalTests,
+          blankVarying(yield* fileSystem.readFileString(file)).split('\n')[1],
         ]).toStrictEqual([
           1,
-          1,
           [' Tests     2 failed | 6 passed | 2 skipped (10)'],
-          '<testsuites name="xct" tests="10" failures="2" errors="0" skipped="2" time="">',
+          [
+            `JSON report written to ${SAMPLE_REPORTS}/json/output.json`,
+            `JUNIT report written to ${file}`,
+            '',
+          ],
+          10,
+          '<testsuites name="xct tests" tests="10" failures="2" errors="0" time="">',
         ])
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
 
   it.effect.skipIf(isOff)(
-    'refuses an --output-file of another kind or of a reporter not chosen, and json and junit both on standard output, and exits with 1',
+    'refuses an --output-file of another kind or of a reporter not chosen, and exits with 1',
     () =>
       Effect.gen(function* () {
         const refusals = [
@@ -840,11 +871,6 @@ describe('xct', () => {
           {
             args: ['--output-file', 'json=report.json'],
             message: '--output-file json=<path> needs --reporter json',
-          },
-          {
-            args: ['--reporter', 'json', '--reporter', 'junit'],
-            message:
-              'json and junit cannot both write to standard output: give one an --output-file',
           },
         ]
         const outcomes = yield* Effect.forEach(

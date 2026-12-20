@@ -5,7 +5,7 @@ import type OutputFile from './OutputFile'
 
 /**
  * The reporters the command line chose, each once: the human ones, `default` when it named none, and the documents, each
- * with the file `--output-file` gives it, null for standard output.
+ * with the file `--output-file` gives it, null for its file under `.xct/`.
  */
 export default function chooseReporters(
   reporters: ReadonlyArray<HumanReporter | DocumentReporter>,

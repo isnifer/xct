@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { styleText } from 'node:util'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import defineConfig from '@xct/application/config/defineConfig'
@@ -15,6 +15,7 @@ import type UnknownRun from '@xct/application/errors/UnknownRun'
 import type XctConfigInvalid from '@xct/application/errors/XctConfigInvalid'
 import type XctConfigNotFound from '@xct/application/errors/XctConfigNotFound'
 import type XctConfigUnreadable from '@xct/application/errors/XctConfigUnreadable'
+import XctConfigSource from '@xct/application/ports/XctConfigSource'
 import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import ShowSimulatorScreenRequest from '@xct/application/requests/ShowSimulatorScreenRequest'
 import RunEvents from '@xct/application/services/RunEvents'
@@ -81,6 +82,11 @@ const SHOW_CURSOR = '\u001B[?25h'
 const NOT_BOOTED_RECHECK = Duration.seconds(1)
 const NO_SCREEN_RECHECK = Duration.millis(500)
 const NEXT_FRAME = Duration.millis(200)
+/** Where a document reporter writes without `--output-file`, under `.xct/<reporter>/` next to xct.config.ts, and how it names itself, as vitest writes `.vitest/json/output.json`. */
+const DOCUMENTS = {
+  json: { file: 'output.json', label: 'JSON' },
+  junit: { file: 'output.xml', label: 'JUNIT' },
+} as const
 /** How this xct starts itself again: the compiled binary alone, or bun with the script in development. */
 const XCT_ITSELF = Bun.main.startsWith('/$bunfs/')
   ? [process.execPath]
@@ -153,9 +159,7 @@ const validateReporters = ({
       ? `--output-file ${unchosen}=<path> needs --reporter ${unchosen}`
       : twice !== undefined
         ? `--output-file names ${twice} twice`
-        : documents.filter(document => document.file === null).length > 1
-          ? 'json and junit cannot both write to standard output: give one an --output-file'
-          : null
+        : null
   return message === null ? Effect.void : Effect.fail(new CliError.ValidationError({ message }))
 }
 
@@ -238,9 +242,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
   ) => Effect.Effect<void, never, ChildProcessSpawner>,
 ) {
   const reporters = chooseReporters(chosen.reporters, chosen.outputFiles)
-  const show = reporters.documents.some(document => document.file === null)
-    ? Console.error
-    : Console.log
+  const startTime = yield* Clock.currentTimeMillis
   const session = yield* Effect.gen(function* () {
     const events = yield* RunEvents
     const useCase = yield* RunTestsUseCase
@@ -253,11 +255,11 @@ const runAndReport = Effect.fn('runAndReport')(function* (
               reporters.human,
               reporter =>
                 Match.value(reporter).pipe(
-                  Match.when('verbose', () => show(formatAttempt(run, attempt))),
+                  Match.when('verbose', () => Console.log(formatAttempt(run, attempt))),
                   Match.when('default', () =>
                     Effect.flatMap(Clock.currentTimeMillis, now => {
                       const line = progress(run, attempt, now)
-                      return line === null ? Effect.void : show(line)
+                      return line === null ? Effect.void : Console.log(line)
                     }),
                   ),
                   Match.when('minimal', () => Effect.void),
@@ -276,7 +278,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
             Effect.forEach(
               reporters.human,
               reporter =>
-                show(
+                Console.log(
                   [
                     ...(reporter === 'default' && report.tests.length > 0
                       ? [formatSuites(report)]
@@ -311,25 +313,42 @@ const runAndReport = Effect.fn('runAndReport')(function* (
   if (new Set(reports.map(report => report.destination)).size > 1) {
     yield* Effect.forEach(
       reporters.human,
-      reporter => show(formatRunsSummary(reports, took, reporter === 'minimal')),
+      reporter => Console.log(formatRunsSummary(reports, took, reporter === 'minimal')),
       { concurrency: 1, discard: true },
     )
   }
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const configSource = yield* XctConfigSource
+  const timestamp = new Date(yield* Clock.currentTimeMillis).toISOString()
   yield* Effect.forEach(
     reporters.documents,
-    ({ reporter, file }) => {
-      const document = { json: formatJsonReport, junit: formatJunitReport }[reporter](reports)
-      return file === null
-        ? Console.log(document)
-        : fileSystem.makeDirectory(path.dirname(file), { recursive: true }).pipe(
-            Effect.andThen(fileSystem.writeFileString(file, `${document}\n`)),
-            Effect.mapError(
-              error => new ReportNotWritten({ reporter, file, reason: error.message }),
-            ),
-          )
-    },
+    ({ reporter, file }) =>
+      Effect.gen(function* () {
+        const target =
+          file === null
+            ? path.join(
+                (yield* configSource.find(request.start).pipe(Effect.mapError(refuse))).directory,
+                '.xct',
+                reporter,
+                DOCUMENTS[reporter].file,
+              )
+            : path.resolve(file)
+        const document = Match.value(reporter).pipe(
+          Match.when('json', () => formatJsonReport(reports, startTime)),
+          Match.when('junit', () =>
+            formatJunitReport(reports, { timestamp, hostname: hostname() }),
+          ),
+          Match.exhaustive,
+        )
+        yield* fileSystem.makeDirectory(path.dirname(target), { recursive: true }).pipe(
+          Effect.andThen(fileSystem.writeFileString(target, `${document}\n`)),
+          Effect.mapError(
+            error => new ReportNotWritten({ reporter, file: target, reason: error.message }),
+          ),
+        )
+        yield* Console.log(`${DOCUMENTS[reporter].label} report written to ${target}`)
+      }),
     { concurrency: 1, discard: true },
   )
   return reports

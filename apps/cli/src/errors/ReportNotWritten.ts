@@ -4,7 +4,7 @@ import * as Runtime from 'effect/Runtime'
 import * as Schema from 'effect/Schema'
 import DocumentReporter from '#cli/report/DocumentReporter'
 
-/** The runs ended, but their report could not be written where `--output-file` says. 74 is `EX_IOERR` of `sysexits.h`. */
+/** The runs ended, but their json or junit report could not be written. 74 is `EX_IOERR` of `sysexits.h`. */
 export default class ReportNotWritten extends Schema.TaggedError<
   ReportNotWritten,
   Brand.Brand<'ReportNotWritten'>

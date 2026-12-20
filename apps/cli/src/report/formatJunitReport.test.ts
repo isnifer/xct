@@ -7,6 +7,7 @@ import TestId from '@xct/domain/value-objects/TestId'
 import * as Duration from 'effect/Duration'
 import formatJunitReport from './formatJunitReport'
 
+const WRITTEN = { timestamp: '2026-12-20T12:00:00.000Z', hostname: 'build-mac' }
 const run = {
   name: 'unit · mac',
   scheme: 'Sample',
@@ -35,85 +36,118 @@ const test = (identifier: string, fields: Partial<Omit<TestResult, 'id'>> = {}) 
   })
 
 describe(formatJunitReport, () => {
-  it('writes a testsuite per run, a testcase per test with its failures or skipped, and a testcase per error of the run', () => {
+  it('writes a testsuite per run sorted by name, a testcase per test with its failures or skipped, and a testcase of the run with a failure per error', () => {
     expect(
-      formatJunitReport([
-        RunReport.make({
-          ...run,
-          tests: [
-            test('ArithmeticTests/testAdds()'),
-            test('ArithmeticTests/testKnownIssue()', { status: 'expectedFailure' }),
-            test('ArithmeticTests/testSkips()', { status: 'skipped' }),
-            test('Addition/Nested/failsOnPurpose()', {
-              status: 'failed',
-              duration: Duration.millis(386),
-              issues: [
-                Issue.make({
-                  message: 'Expectation failed: Sample.add(1, 1) == 3\nSample.add(1, 1) → 2',
-                  location: SourceLocation.make({
-                    file: '/work/Tests/SampleTests/SwiftTestingTests.swift',
-                    line: 8,
-                    column: 5,
+      formatJunitReport(
+        [
+          RunReport.make({
+            ...run,
+            tests: [
+              test('ArithmeticTests/testAdds()'),
+              test('ArithmeticTests/testKnownIssue()', { status: 'expectedFailure' }),
+              test('ArithmeticTests/testSkips()', { status: 'skipped' }),
+              test('Addition/Nested/failsOnPurpose()', {
+                status: 'failed',
+                duration: Duration.millis(386),
+                issues: [
+                  Issue.make({
+                    message: 'Expectation failed: Sample.add(1, 1) == 3\nSample.add(1, 1) → 2',
+                    location: SourceLocation.make({
+                      file: '/work/Tests/SampleTests/SwiftTestingTests.swift',
+                      line: 8,
+                      column: 5,
+                    }),
                   }),
-                }),
-                Issue.make({ message: 'second', location: null }),
-              ],
-            }),
-          ],
-          errors: [Issue.make({ message: 'The test runner exited with code 9', location: null })],
-        }),
-        RunReport.make({
-          ...run,
-          name: 'unit · iphone',
-          ending: 'buildFailed',
-          testDuration: Duration.zero,
-          errors: [
-            Issue.make({
-              message: 'cannot find type <Foo> in "scope" & more',
-              location: SourceLocation.make({
-                file: '/work/Sources/Foo.swift',
-                line: 3,
-                column: null,
+                ],
               }),
-            }),
-          ],
-        }),
-      ]),
+            ],
+            errors: [Issue.make({ message: 'xcodebuild ended with 65', location: null })],
+          }),
+          RunReport.make({
+            ...run,
+            name: 'unit · iphone',
+            ending: 'buildFailed',
+            testDuration: Duration.zero,
+            errors: [
+              Issue.make({
+                message: 'cannot find type <Foo> in \'scope\' & "more"',
+                location: SourceLocation.make({
+                  file: '/work/Sources/Foo.swift',
+                  line: 3,
+                  column: null,
+                }),
+              }),
+            ],
+          }),
+        ],
+        WRITTEN,
+      ),
     ).toBe(
       [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        '<testsuites name="xct" tests="4" failures="1" errors="2" skipped="1" time="0.850">',
-        '  <testsuite name="unit · mac" tests="4" failures="1" errors="1" skipped="1" time="0.850">',
-        '    <testcase classname="SampleTests.ArithmeticTests" name="testAdds()" time="0.005"/>',
-        '    <testcase classname="SampleTests.ArithmeticTests" name="testKnownIssue()" time="0.005"/>',
-        '    <testcase classname="SampleTests.ArithmeticTests" name="testSkips()" time="0.005">',
-        '      <skipped/>',
-        '    </testcase>',
-        '    <testcase classname="SampleTests.Addition/Nested" name="failsOnPurpose()" time="0.386">',
-        '      <failure message="Expectation failed: Sample.add(1, 1) == 3">Expectation failed: Sample.add(1, 1) == 3',
+        '<?xml version="1.0" encoding="UTF-8" ?>',
+        '<testsuites name="xct tests" tests="6" failures="3" errors="0" time="0.85">',
+        '    <testsuite name="unit · iphone" timestamp="2026-12-20T12:00:00.000Z" hostname="build-mac" tests="1" failures="1" errors="0" skipped="0" time="0">',
+        '        <testcase classname="unit · iphone" name="unit · iphone" time="0">',
+        '            <failure message="cannot find type &lt;Foo&gt; in &apos;scope&apos; &amp; &quot;more&quot;">',
+        'cannot find type &lt;Foo&gt; in &apos;scope&apos; &amp; &quot;more&quot;',
+        '/work/Sources/Foo.swift:3',
+        '            </failure>',
+        '        </testcase>',
+        '    </testsuite>',
+        '    <testsuite name="unit · mac" timestamp="2026-12-20T12:00:00.000Z" hostname="build-mac" tests="5" failures="2" errors="0" skipped="1" time="0.85">',
+        '        <testcase classname="unit · mac" name="SampleTests &gt; ArithmeticTests &gt; testAdds()" time="0.005">',
+        '        </testcase>',
+        '        <testcase classname="unit · mac" name="SampleTests &gt; ArithmeticTests &gt; testKnownIssue()" time="0.005">',
+        '        </testcase>',
+        '        <testcase classname="unit · mac" name="SampleTests &gt; ArithmeticTests &gt; testSkips()" time="0.005">',
+        '            <skipped/>',
+        '        </testcase>',
+        '        <testcase classname="unit · mac" name="SampleTests &gt; Addition &gt; Nested &gt; failsOnPurpose()" time="0.386">',
+        '            <failure message="Expectation failed: Sample.add(1, 1) == 3',
+        'Sample.add(1, 1) → 2">',
+        'Expectation failed: Sample.add(1, 1) == 3',
         'Sample.add(1, 1) → 2',
-        '/work/Tests/SampleTests/SwiftTestingTests.swift:8:5</failure>',
-        '      <failure message="second">second</failure>',
-        '    </testcase>',
-        '    <testcase classname="unit · mac" name="Sample" time="0.000">',
-        `      <error message="The test runner exited with code 9">The test runner exited with code 9`,
-        `hint: XCTest restarted the test runner, and the failure may show on a test other than the one that ran: the log shows the last test that started. In a Swift Testing UI test, wait with await, never block the main actor for 30 s or more (sleep, a synchronous wait), and end the app in a TestScoping trait as the test ends, not in the suite's deinit.</error>`,
-        '    </testcase>',
-        '  </testsuite>',
-        '  <testsuite name="unit · iphone" tests="0" failures="0" errors="1" skipped="0" time="0.000">',
-        '    <testcase classname="unit · iphone" name="Sample" time="0.000">',
-        '      <error message="cannot find type &lt;Foo&gt; in &quot;scope&quot; &amp; more">cannot find type &lt;Foo&gt; in &quot;scope&quot; &amp; more',
-        '/work/Sources/Foo.swift:3</error>',
-        '    </testcase>',
-        '  </testsuite>',
+        '/work/Tests/SampleTests/SwiftTestingTests.swift:8:5',
+        '            </failure>',
+        '        </testcase>',
+        '        <testcase classname="unit · mac" name="unit · mac" time="0">',
+        '            <failure message="xcodebuild ended with 65">',
+        'xcodebuild ended with 65',
+        '            </failure>',
+        '        </testcase>',
+        '    </testsuite>',
         '</testsuites>',
       ].join('\n'),
     )
   })
 
-  it('names the testcase of a Swift Testing function outside any suite by its target alone', () => {
+  it('writes the hint xct has for a failure, and drops escape sequences and what XML does not allow, as vitest does', () => {
     expect(
-      formatJunitReport([RunReport.make({ ...run, tests: [test('topLevel()')] })]).split('\n')[3],
-    ).toBe('    <testcase classname="SampleTests" name="topLevel()" time="0.005"/>')
+      formatJunitReport(
+        [
+          RunReport.make({
+            ...run,
+            tests: [
+              test('ArithmeticTests/testTimesOut()', {
+                status: 'failed',
+                issues: [
+                  Issue.make({
+                    message: '\u001B[31mTest exceeded execution time allowance\u0007\u001B[0m',
+                    location: null,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+        WRITTEN,
+      )
+        .split('\n')
+        .slice(4, 7),
+    ).toStrictEqual([
+      '            <failure message="Test exceeded execution time allowance">',
+      'Test exceeded execution time allowance',
+      'hint: The test ran longer than its execution time allowance. Make it faster, or raise the allowance in the test plan or with &quot;-default-test-execution-time-allowance&quot;, &quot;&lt;seconds&gt;&quot; in the run&apos;s xcodebuildArgs.',
+    ])
   })
 })

@@ -1,14 +1,18 @@
 import type RunReport from '@xct/domain/entities/RunReport'
+import type TestResult from '@xct/domain/entities/TestResult'
 import type Issue from '@xct/domain/value-objects/Issue'
 import * as Duration from 'effect/Duration'
 import findHint from './findHint'
 
 /**
- * Every run as one JSON document, as the Swift xct wrote it: `success` when every run passed, and each run with its
- * outcome, its tests and their issues with the hint xct has for them, its errors, snapshots, coverage and log.
- * Durations are in seconds; a value a run does not have is null.
+ * Every run as one JSON document, as vitest's json reporter writes it: a run is a test file, the target and the suites of
+ * a test its ancestor titles, durations in milliseconds. What vitest has no field for (each issue with where it failed
+ * and the hint xct has for it, attachments, the run's errors, snapshots, coverage and log) is in `meta`.
  */
-export default function formatJsonReport(reports: ReadonlyArray<RunReport>): string {
+export default function formatJsonReport(
+  reports: ReadonlyArray<RunReport>,
+  startTime: number,
+): string {
   const issueOf = (issue: Issue) => ({
     message: issue.message,
     file: issue.location?.file ?? null,
@@ -16,29 +20,69 @@ export default function formatJsonReport(reports: ReadonlyArray<RunReport>): str
     column: issue.location?.column ?? null,
     hint: findHint(issue.message),
   })
+  const tests = reports.flatMap(report => report.tests)
+  const isPassed = (report: RunReport) =>
+    report.outcome === 'passed' || report.outcome === 'cancelled'
+  const suitesOf = (test: TestResult) =>
+    [test.id.target, ...test.id.suite].map((_, depth, titles) =>
+      titles.slice(0, depth + 1).join('/'),
+    )
+  const suitesFailed = reports.flatMap(report => {
+    const failed = new Set(report.tests.filter(test => test.status === 'failed').flatMap(suitesOf))
+    return [
+      !isPassed(report),
+      ...[...new Set(report.tests.flatMap(suitesOf))].map(suite => failed.has(suite)),
+    ]
+  })
+  const failedSuites = suitesFailed.filter(Boolean).length
 
-  return JSON.stringify(
-    {
-      success: reports.every(report => report.outcome === 'passed'),
-      runs: reports.map(report => ({
-        name: report.name,
+  return JSON.stringify({
+    numTotalTestSuites: suitesFailed.length,
+    numPassedTestSuites: suitesFailed.length - failedSuites,
+    numFailedTestSuites: failedSuites,
+    numPendingTestSuites: 0,
+    numTotalTests: tests.length,
+    numPassedTests: tests.filter(
+      test => test.status === 'passed' || test.status === 'expectedFailure',
+    ).length,
+    numFailedTests: tests.filter(test => test.status === 'failed').length,
+    numPendingTests: tests.filter(test => test.status === 'skipped').length,
+    numTodoTests: 0,
+    startTime,
+    success: reports.every(report => report.outcome === 'passed'),
+    testResults: reports.map(report => ({
+      assertionResults: report.tests.map(test => {
+        const ancestorTitles = [test.id.target, ...test.id.suite]
+        return {
+          ancestorTitles,
+          fullName: [...ancestorTitles, test.id.name].join(' '),
+          status: {
+            passed: 'passed',
+            expectedFailure: 'passed',
+            failed: 'failed',
+            skipped: 'skipped',
+          }[test.status],
+          title: test.id.name,
+          duration: Duration.toMillis(test.duration),
+          failureMessages: test.status === 'failed' ? test.issues.map(issue => issue.message) : [],
+          meta: {
+            id: test.id.toString(),
+            failedAttempts: test.failedAttempts,
+            issues: test.issues.map(issueOf),
+            attachments: test.attachments,
+          },
+        }
+      }),
+      status: isPassed(report) ? 'passed' : 'failed',
+      message: report.errors[0]?.message ?? '',
+      name: report.name,
+      meta: {
         scheme: report.scheme,
         destination: report.destination,
         iteration: report.iteration,
         outcome: report.outcome,
-        buildDuration: Duration.toSeconds(report.buildDuration),
-        testDuration: Duration.toSeconds(report.testDuration),
-        tests: report.tests.map(test => ({
-          id: test.id.toString(),
-          target: test.id.target,
-          suite: test.id.suite.join('/'),
-          name: test.id.name,
-          status: test.status,
-          duration: Duration.toSeconds(test.duration),
-          failedAttempts: test.failedAttempts,
-          issues: test.issues.map(issueOf),
-          attachments: test.attachments,
-        })),
+        buildDuration: Duration.toMillis(report.buildDuration),
+        testDuration: Duration.toMillis(report.testDuration),
         errors: report.errors.map(issueOf),
         snapshots: report.snapshots.map(snapshot => ({
           test: snapshot.test.toString(),
@@ -57,9 +101,7 @@ export default function formatJsonReport(reports: ReadonlyArray<RunReport>): str
                 threshold: report.coverage.threshold,
               },
         logPath: report.log,
-      })),
-    },
-    null,
-    2,
-  )
+      },
+    })),
+  })
 }

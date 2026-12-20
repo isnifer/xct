@@ -8,7 +8,7 @@ xct Login Checkout/testPays       # only the tests whose Target/Suite/test() con
 xct --pass-with-no-tests Login    # exit 0 when no test matches
 xct --reporter verbose            # a line per test as it finishes, instead of a line per suite
 xct --reporter minimal            # only what failed, how to run it again and the counts: no live lines, no durations
-xct --reporter json               # one JSON document of every run once all are done, and nothing else
+xct --reporter json               # one JSON document of every run, in .xct/json/output.json
 xct --reporter default --reporter junit --output-file junit=reports/junit.xml   # the report, and JUnit XML in a file
 xct -u                            # rewrite the snapshots that do not match their reference (swift-snapshot-testing)
 xct --bail 1                      # stop once this many tests failed; no later run starts
@@ -34,16 +34,17 @@ runs: passed, failed, flaky, skipped and the duration split into build and tests
 ## Reports for machines
 
 `--reporter` can be repeated; each reporter gets every run. `json` and `junit` write one document once all runs are
-done, to standard output or to the file `--output-file json=<path>` or `junit=<path>` names, creating its folder. Only
-one of them may write to standard output; while one does, the human report goes to standard error.
+done, as vitest writes them, with a run on its device in place of a test file: to `.xct/json/output.json` and
+`.xct/junit/output.xml` next to `xct.config.ts` (add `.xct/` to `.gitignore`), or to the file `--output-file
+json=<path>` or `junit=<path>` names, creating its folder; then they say where they wrote.
 
-- `json`: `success` when every run passed, and `runs`: each with `name`, `scheme`, `destination`, `iteration`,
-  `outcome`, `buildDuration`, `testDuration`, `tests` (`id`, `target`, `suite`, `name`, `status`, `duration`,
-  `failedAttempts`, `issues`, `attachments`), `errors`, `snapshots`, `coverage` and `logPath`. An issue has `message`,
-  `file`, `line`, `column` and the `hint` xct has for it. Durations are in seconds; a value a run does not have is
-  null.
-- `junit`: a `testsuite` per run and device, a `testcase` per test with its `failure` or `skipped`, and a `testcase`
-  named by the scheme for each error of the run.
+- `json`: vitest's counts (`numTotalTests`, `numFailedTests`, …), `success` when every run passed, and `testResults`:
+  a run each, with an `assertionResults` entry per test (`ancestorTitles` are its target and suites, `duration` in
+  milliseconds). What vitest has no field for is in `meta`: of a test, its issues with `file`, `line`, `column` and the
+  `hint` xct has for them, its failed attempts and attachments; of a run, its scheme, destination, iteration, outcome,
+  errors no test owns, snapshots, coverage and log.
+- `junit`: a `testsuite` per run and device, a `testcase` per test named `Target > Suite > test()` with its `failure`
+  or `skipped`, and a `testcase` named by the run with a `failure` per error no test owns.
 
 ## Snapshots
 
@@ -95,7 +96,7 @@ skips the tests a cancelled run does not finish.
 - `0`: every test passed.
 - `1`: a test failed (`--bail` included), no test matched the filters, or the command line is wrong.
 - `2`: the build failed.
-- `74`: the runs ended, but a report could not be written where `--output-file` says.
+- `74`: the runs ended, but the json or junit report could not be written.
 - `78`: the configuration is wrong, or this Mac lacks what it names.
 - `130`: interrupted with Ctrl-C.
 
