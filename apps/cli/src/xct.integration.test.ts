@@ -53,6 +53,15 @@ const xctWith = (
       exitCode,
     }
   }).pipe(Effect.provide(BunServices.layer))
+/** A home with no coding agent in it, whatever the agents' variables of this shell say. */
+const agentsHome = (home: string) => ({
+  HOME: home,
+  PATH: `${home}/bin:/usr/bin:/bin`,
+  CLAUDE_CONFIG_DIR: `${home}/.claude`,
+  CODEX_HOME: `${home}/.codex`,
+  XDG_CONFIG_HOME: `${home}/.config`,
+  PI_CODING_AGENT_DIR: `${home}/.pi/agent`,
+})
 const xctIn = (directory: string, ...args: ReadonlyArray<string>) =>
   xctWith({ directory, env: {} }, args)
 const xct = (...args: ReadonlyArray<string>) => xctIn(SAMPLE, ...args)
@@ -1440,6 +1449,87 @@ export default defineConfig({
         ])
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'installs the skill into the agents found, again changes nothing, and removes it, again removing nothing',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const home = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+        yield* fileSystem.makeDirectory(`${home}/.claude`)
+        const skill = (...args: ReadonlyArray<string>) =>
+          xctWith({ directory: home, env: agentsHome(home) }, ['skill', ...args])
+        const before = yield* skill('status')
+        const setUps = [yield* skill('setup'), yield* skill('setup')]
+        const installed = yield* fileSystem.readFileString(`${home}/.claude/skills/xct/SKILL.md`)
+        const shown = yield* skill('show')
+        const after = yield* skill('status')
+        const removals = [yield* skill('remove'), yield* skill('remove')]
+
+        expect([
+          before,
+          setUps,
+          installed,
+          after.stdout,
+          removals,
+          yield* fileSystem.exists(`${home}/.claude/skills/xct`),
+        ]).toStrictEqual([
+          {
+            stdout: [
+              'Claude Code (found)   missing   ~/.claude/skills/xct',
+              'Codex (not found)     missing   ~/.agents/skills/xct',
+              'OpenCode (not found)  missing   ~/.agents/skills/xct',
+              'Pi (not found)        missing   ~/.agents/skills/xct',
+              '',
+              'Run "xct skill setup" to install or update the skill.',
+              '',
+            ].join('\n'),
+            stderr: '',
+            exitCode: 0,
+          },
+          [
+            { stdout: 'created    ~/.claude/skills/xct  Claude Code\n', stderr: '', exitCode: 0 },
+            { stdout: 'unchanged  ~/.claude/skills/xct  Claude Code\n', stderr: '', exitCode: 0 },
+          ],
+          `${shown.stdout.trimEnd()}\n\n<!-- Installed by "xct skill setup". Remove it with "xct skill remove". -->\n`,
+          expect.stringContaining('Claude Code (found)   current   ~/.claude/skills/xct\n'),
+          [
+            { stdout: 'removed    ~/.claude/skills/xct  Claude Code\n', stderr: '', exitCode: 0 },
+            { stdout: 'no skill of xct to remove\n', stderr: '', exitCode: 0 },
+          ],
+          false,
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  )
+
+  it.effect.skipIf(isOff)(
+    'leaves a skill named xct that xct did not install, exits with 1, and replaces it with --force',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const home = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+        yield* fileSystem.makeDirectory(`${home}/.agents/skills/xct`, { recursive: true })
+        yield* fileSystem.writeFileString(`${home}/.agents/skills/xct/SKILL.md`, 'my own xct\n')
+        const skill = (...args: ReadonlyArray<string>) =>
+          xctWith({ directory: home, env: agentsHome(home) }, ['skill', ...args])
+
+        expect([
+          yield* skill('setup'),
+          yield* skill('remove', '--agent', 'codex'),
+          yield* skill('setup', '--agent', 'codex', '--force'),
+        ]).toStrictEqual([
+          {
+            stdout:
+              'kept       ~/.agents/skills/xct  no agent found: the directory most agents read\n',
+            stderr:
+              '\nERROR\n  ~/.agents/skills/xct not installed by xct, so left alone: run again with --force to replace it\n',
+            exitCode: 1,
+          },
+          { stdout: 'kept       ~/.agents/skills/xct  Codex\n', stderr: '', exitCode: 0 },
+          { stdout: 'updated    ~/.agents/skills/xct  Codex\n', stderr: '', exitCode: 0 },
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   )
 
   it.effect.skipIf(isOff)(

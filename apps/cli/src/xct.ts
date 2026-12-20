@@ -3,19 +3,23 @@ import { homedir, hostname } from 'node:os'
 import { styleText } from 'node:util'
 import * as BunServices from '@effect/platform-bun/BunServices'
 import defineConfig from '@xct/application/config/defineConfig'
+import type SkillFileInaccessible from '@xct/application/errors/SkillFileInaccessible'
 import XctConfigSource from '@xct/application/ports/XctConfigSource'
 import ListTestsRequest from '@xct/application/requests/ListTestsRequest'
 import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import ShowSimulatorScreenRequest from '@xct/application/requests/ShowSimulatorScreenRequest'
 import RunEvents from '@xct/application/services/RunEvents'
+import CodingAgent from '@xct/application/skill/CodingAgent'
 import CheckSetupUseCase from '@xct/application/usecases/CheckSetupUseCase'
 import CreateConfigUseCase from '@xct/application/usecases/CreateConfigUseCase'
 import ListTestsUseCase from '@xct/application/usecases/ListTestsUseCase'
+import ManageSkillUseCase from '@xct/application/usecases/ManageSkillUseCase'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import ShowSimulatorScreenUseCase from '@xct/application/usecases/ShowSimulatorScreenUseCase'
 import type RunReport from '@xct/domain/entities/RunReport'
 import type SimulatorReserved from '@xct/domain/events/SimulatorReserved'
 import RunOutcomeSeverity from '@xct/domain/value-objects/RunOutcomeSeverity'
+import HomeCodingAgents from '@xct/infrastructure/agents/HomeCodingAgents'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import DevicectlPairedDevices from '@xct/infrastructure/devices/DevicectlPairedDevices'
 import explainPlatformError from '@xct/infrastructure/explainPlatformError'
@@ -28,6 +32,7 @@ import XcodebuildArtifacts from '@xct/infrastructure/xcodebuild/XcodebuildArtifa
 import XcodebuildSchemeCatalog from '@xct/infrastructure/xcodebuild/XcodebuildSchemeCatalog'
 import XcodebuildTestRunner from '@xct/infrastructure/xcodebuild/XcodebuildTestRunner'
 import XcodebuildToolchain from '@xct/infrastructure/xcodebuild/XcodebuildToolchain'
+import * as Arr from 'effect/Array'
 import { Argument, CliError, Command, Flag } from 'effect/cli'
 import * as Clock from 'effect/Clock'
 import * as Console from 'effect/Console'
@@ -51,6 +56,8 @@ import refuse from '#cli/errors/refuse'
 import ReportNotWritten from '#cli/errors/ReportNotWritten'
 import RunsNotPassed from '#cli/errors/RunsNotPassed'
 import SetupNotReady from '#cli/errors/SetupNotReady'
+import SkillFileRefused from '#cli/errors/SkillFileRefused'
+import SkillKept from '#cli/errors/SkillKept'
 import PromptQuestions from '#cli/init/PromptQuestions'
 import chooseReporters from '#cli/report/chooseReporters'
 import formatAttempt from '#cli/report/formatAttempt'
@@ -69,7 +76,11 @@ import trackProgress from '#cli/report/trackProgress'
 import openSimulatorPane from '#cli/rex/openSimulatorPane'
 import formatScreenFrame from '#cli/sim/formatScreenFrame'
 import readTerminalSize from '#cli/sim/readTerminalSize'
+import formatAgentSkills from '#cli/skill/formatAgentSkills'
+import formatSkillChanges from '#cli/skill/formatSkillChanges'
+import shortenHome from '#cli/skill/shortenHome'
 import isIgnoredPath from '#cli/watch/isIgnoredPath'
+import skillGuide from '../../../skills/xct/SKILL.md' with { type: 'text' }
 import packageJson from '../package.json' with { type: 'json' }
 
 const XCT_CACHES = `${homedir()}/Library/Caches/xct`
@@ -703,6 +714,88 @@ const sim = Command.make(
   ),
 )
 
+const agents = Flag.Literals('agent', CodingAgent.literals).pipe(
+  Flag.withDescription('Only this agent, found on this Mac or not; repeat for several.'),
+  Flag.atLeast(0),
+)
+const refuseSkillFile = ({ file, operation, reason }: SkillFileInaccessible) =>
+  new SkillFileRefused({ file, operation, reason })
+const provideSkill = Effect.provide(ManageSkillUseCase.layer.pipe(Layer.provide(HomeCodingAgents)))
+
+const skillSetup = Command.make(
+  'setup',
+  {
+    agents,
+    force: Flag.Boolean('force').pipe(
+      Flag.withDescription('Replace a skill named xct that xct did not install.'),
+      Flag.withDefault(false),
+    ),
+  },
+  Effect.fn('xct skill setup')(function* ({ agents: named, force }) {
+    const changes = yield* ManageSkillUseCase.use(useCase =>
+      useCase.setUp({ skill: skillGuide, agents: named, force }),
+    ).pipe(Effect.mapError(refuseSkillFile))
+    yield* Console.log(formatSkillChanges(changes, homedir()))
+    const kept = changes
+      .filter(({ change }) => change === 'kept')
+      .map(({ directory }) => shortenHome(directory, homedir()))
+    if (Arr.isArrayNonEmpty(kept)) {
+      return yield* new SkillKept({ directories: kept })
+    }
+  }, provideSkill),
+).pipe(
+  Command.withDescription(
+    "Install xct's skill into every coding agent found on this Mac (Claude Code, Codex, OpenCode, Pi), into the directory each reads skills from, or into ~/.agents/skills when none is found; again, it updates what an older xct installed.",
+  ),
+)
+
+const skillStatus = Command.make(
+  'status',
+  {},
+  Effect.fn('xct skill status')(function* () {
+    const agentSkills = yield* ManageSkillUseCase.use(useCase => useCase.status(skillGuide)).pipe(
+      Effect.mapError(refuseSkillFile),
+    )
+    yield* Console.log(formatAgentSkills(agentSkills, homedir()))
+  }, provideSkill),
+).pipe(
+  Command.withDescription(
+    "Tell for each coding agent whether it is on this Mac and whether xct's skill there is missing, current, outdated or foreign; nothing is changed.",
+  ),
+)
+
+const skillRemove = Command.make(
+  'remove',
+  { agents },
+  Effect.fn('xct skill remove')(function* ({ agents: named }) {
+    const changes = yield* ManageSkillUseCase.use(useCase => useCase.remove(named)).pipe(
+      Effect.mapError(refuseSkillFile),
+    )
+    yield* Console.log(
+      changes.length === 0 ? 'no skill of xct to remove' : formatSkillChanges(changes, homedir()),
+    )
+  }, provideSkill),
+).pipe(
+  Command.withDescription(
+    "Remove xct's skill from every coding agent, installed on this Mac or not; a skill named xct that xct did not install is kept.",
+  ),
+)
+
+const skillShow = Command.make(
+  'show',
+  {},
+  Effect.fn('xct skill show')(function* () {
+    yield* Effect.sync(() => process.stdout.write(skillGuide))
+  }),
+).pipe(Command.withDescription('Print the skill xct installs into coding agents.'))
+
+const skill = Command.make('skill').pipe(
+  Command.withDescription(
+    'Teach coding agents to use xct: install, check, remove or print the skill xct carries.',
+  ),
+  Command.withSubcommands([skillSetup, skillStatus, skillRemove, skillShow]),
+)
+
 const xct = Command.make(
   'xct',
   {
@@ -812,7 +905,7 @@ const xct = Command.make(
         )
       : Effect.void,
   ),
-  Command.withSubcommands([watch, list, doctor, init, sim]),
+  Command.withSubcommands([watch, list, doctor, init, sim, skill]),
 )
 
 Bun.plugin({
@@ -845,7 +938,12 @@ Command.runWith(xct, { version: packageJson.version })(
     let signals = 0
     const onSignal = () => {
       signals += 1
-      if (signals > 1 || commandLine[0] === 'init' || commandLine[0] === 'doctor') {
+      if (
+        signals > 1
+        || commandLine[0] === 'init'
+        || commandLine[0] === 'doctor'
+        || commandLine[0] === 'skill'
+      ) {
         fiber.interruptUnsafe(fiber.id)
       } else if (commandLine[0] === 'sim' || commandLine[0] === 'list') {
         stopRequested.resolve()

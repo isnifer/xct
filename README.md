@@ -93,6 +93,7 @@ xct                          # every run on the Mac and the simulators
 xct --run ui --device iphone # some runs, some devices
 xct Login Checkout/testPays  # only the tests whose Target/Suite/test() contains one of these
 xct watch                    # again on every change; keys: a all, f failed, u update snapshots, q quit
+xct skill setup              # teach Claude Code, Codex, OpenCode and Pi on this Mac to use xct
 ```
 
 ## Documentation

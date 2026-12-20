@@ -24,6 +24,7 @@ xct list --json=tests.json        # the same as JSON, as vitest list writes it; 
 xct doctor                        # check xct.config.ts and that this Mac has what it names; builds, boots and creates nothing
 xct init                          # ask which projects, schemes and devices to test, write xct.config.ts here, then check it
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
+xct skill setup                   # teach the coding agents on this Mac to use xct; status, remove and show too
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag
 ```
@@ -115,13 +116,25 @@ counts once its last allowed attempt failed. A run it stops before any of its te
 marked `↓` and `Cancelled by --bail`. The test a stop kills, with `--bail` or Ctrl-C, counts as skipped, as vitest
 skips the tests a cancelled run does not finish.
 
+## Skill for coding agents
+
+`xct skill setup` installs the skill xct carries, which teaches a coding agent to write `xct.config.ts` and to run and
+read the tests, into every agent it finds on this Mac by its configuration directory or its command: into
+`$CLAUDE_CONFIG_DIR/skills` or `~/.claude/skills` for Claude Code, into `~/.agents/skills` for Codex, OpenCode and Pi,
+and into `~/.agents/skills` when it finds none. `--agent claude`, `codex`, `opencode` or `pi` names the agents instead.
+Run again after updating xct, it updates what an older xct installed; a skill named xct that xct did not install is left
+alone, with exit status 1, unless `--force`. `xct skill status` tells each agent's skill as missing, current, outdated
+or foreign, `xct skill remove` removes only what xct installed, and `xct skill show` prints the skill.
+
 ## Exit status
 
 - `0`: every test passed.
-- `1`: a test failed (`--bail` included), no test matched the filters, or the command line is wrong.
+- `1`: a test failed (`--bail` included), no test matched the filters, the command line is wrong, or `xct skill setup`
+  left alone a skill named xct that xct did not install.
 - `2`: the build failed.
 - `74`: a file could not be written, a full disk the usual reason, and xct names it and why: a log or another file of
-  a run, which stops every run and the xcodebuild it started, or the json or junit report once the runs ended.
+  a run, which stops every run and the xcodebuild it started, the json or junit report once the runs ended, or a skill
+  file of `xct skill`.
 - `78`: the configuration is wrong, or this Mac lacks what it names; `xct doctor` says what.
 - `130`: interrupted with Ctrl-C.
 
