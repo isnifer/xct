@@ -34,7 +34,7 @@ const showScreen = (
     Effect.provide(
       ShowSimulatorScreenUseCase.layer.pipe(
         Layer.provide([
-          Layer.succeed(XctConfigSource, {
+          Layer.mock(XctConfigSource, {
             find: () =>
               Effect.map(decodeXctConfig(CONFIG, '/work/xct.config.ts'), config => ({
                 file: '/work/xct.config.ts',

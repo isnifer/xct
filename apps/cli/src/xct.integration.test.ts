@@ -1155,6 +1155,97 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'writes with xct init the configuration of the picked package and device, checks it as xct doctor does, and exits with 0',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const project = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+        yield* fileSystem.copyFile(`${SAMPLE}/Package.swift`, `${project}/Package.swift`)
+        yield* fileSystem.copy(`${SAMPLE}/Sources`, `${project}/Sources`)
+        yield* fileSystem.copy(`${SAMPLE}/Tests`, `${project}/Tests`)
+        const answers = [
+          { question: 'Test which?', keys: '\r' },
+          { question: 'Test on?', keys: 'jj \r' },
+        ]
+        const { stdout, exitCode } = yield* Effect.promise(async () => {
+          const initializing = Bun.spawn([`${import.meta.dirname}/../dist/xct`, 'init'], {
+            cwd: project,
+            stdin: 'pipe',
+            stdout: 'pipe',
+          })
+          const decoder = new TextDecoder()
+          let output = ''
+          for await (const chunk of initializing.stdout) {
+            output += decoder.decode(chunk, { stream: true })
+            const [next] = answers
+            if (next !== undefined && output.includes(next.question)) {
+              answers.shift()
+              await initializing.stdin.write(next.keys)
+              await initializing.stdin.flush()
+            }
+          }
+          return { stdout: stripVTControlCharacters(output), exitCode: await initializing.exited }
+        })
+
+        expect([
+          exitCode,
+          yield* fileSystem.readFileString(`${project}/xct.config.ts`),
+          stdout.slice(stdout.indexOf('\nwrote ')).split('\n'),
+        ]).toStrictEqual([
+          0,
+          `import { defineConfig } from '@isnifer/xct'
+
+export default defineConfig({
+  macs: { mac: {} },
+  runs: [
+    { name: 'sample', scheme: 'Sample', devices: ['mac'] },
+  ],
+})
+`,
+          [
+            '',
+            `wrote ${project}/xct.config.ts; simulator settings, workers, retry and coverage: see https://github.com/isnifer/xct/blob/master/docs/configuration.md`,
+            '',
+            ` ${project}/xct.config.ts`,
+            ' ✓ xct.config.ts: is a valid configuration',
+            expect.stringMatching(/^ ✓ Xcode: Xcode \d+/),
+            ' ✓ device mac: this Mac',
+            ' ✓ run sample: Sample on mac',
+            '',
+            ' ready',
+            '',
+          ],
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'refuses with xct init to write over a configuration or where nothing is to test, asking nothing, and exits with 78',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const empty = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+        const existing = yield* xct('init')
+        const nothing = yield* xctIn(empty, 'init')
+
+        expect([existing, nothing]).toStrictEqual([
+          {
+            stdout: '',
+            stderr: `\nERROR\n  ${resolve(SAMPLE)}/xct.config.ts exists: edit it, or delete it to start over\n`,
+            exitCode: 78,
+          },
+          {
+            stdout: '',
+            stderr: `\nERROR\n  no Xcode project, workspace or Package.swift in ${empty} or the two levels below it: run xct init where the tests are\n`,
+            exitCode: 78,
+          },
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'refuses an --output-file of another kind or of a reporter not chosen, and exits with 1',
     () =>
       Effect.gen(function* () {

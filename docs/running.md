@@ -21,6 +21,7 @@ xct --coverage                    # measure line coverage of every run, also of 
 xct list --run unit Login         # build each run once, on its first device, and print [run · device] and each test's identifier
 xct list --json=tests.json        # the same as JSON, as vitest list writes it; bare --json prints it
 xct doctor                        # check xct.config.ts and that this Mac has what it names; builds, boots and creates nothing
+xct init                          # ask which projects, schemes and devices to test, write xct.config.ts here, then check it
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
 xct --help                        # every flag
@@ -93,7 +94,8 @@ them when it quits.
 ## Ctrl-C
 
 The first Ctrl-C stops xcodebuild the way Xcode does, reports what ran and exits with 130; xcodebuild can take up to
-about 30 seconds to cancel its test session. A second Ctrl-C quits at once.
+about 30 seconds to cancel its test session. A second Ctrl-C quits at once. `xct init` and `xct doctor` run no tests:
+the first Ctrl-C quits them at once, and Ctrl-C at a question of `xct init` leaves no `xct.config.ts`.
 
 ## Bail
 

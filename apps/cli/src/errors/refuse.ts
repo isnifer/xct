@@ -1,12 +1,15 @@
 import type NoScheme from '@xct/application/errors/NoScheme'
+import type NoSchemeToTest from '@xct/application/errors/NoSchemeToTest'
 import type NotASimulatorDevice from '@xct/application/errors/NotASimulatorDevice'
 import type NothingToTest from '@xct/application/errors/NothingToTest'
+import type NoXcodeContainer from '@xct/application/errors/NoXcodeContainer'
 import type SchemesUnreadable from '@xct/application/errors/SchemesUnreadable'
 import type SeveralSchemes from '@xct/application/errors/SeveralSchemes'
 import type SimulatorModelMissing from '@xct/application/errors/SimulatorModelMissing'
 import type SimulatorRuntimeMissing from '@xct/application/errors/SimulatorRuntimeMissing'
 import type UnknownDevice from '@xct/application/errors/UnknownDevice'
 import type UnknownRun from '@xct/application/errors/UnknownRun'
+import type XctConfigExists from '@xct/application/errors/XctConfigExists'
 import type XctConfigInvalid from '@xct/application/errors/XctConfigInvalid'
 import type XctConfigNotFound from '@xct/application/errors/XctConfigNotFound'
 import type XctConfigUnreadable from '@xct/application/errors/XctConfigUnreadable'
@@ -27,7 +30,10 @@ const refuse = (
     | SeveralSchemes
     | SimulatorRuntimeMissing
     | SimulatorModelMissing
-    | NotASimulatorDevice,
+    | NotASimulatorDevice
+    | XctConfigExists
+    | NoXcodeContainer
+    | NoSchemeToTest,
 ) =>
   Match.valueTags(error, {
     XctConfigNotFound: ({ start }) =>
@@ -78,6 +84,16 @@ const refuse = (
     NotASimulatorDevice: ({ device, simulators }) =>
       new RunRefused({
         reason: `"${device}" is not a simulator device of xct.config.ts; simulators: ${simulators.join(', ') || 'none'}`,
+      }),
+    XctConfigExists: ({ file }) =>
+      new RunRefused({ reason: `${file} exists: edit it, or delete it to start over` }),
+    NoXcodeContainer: ({ directory }) =>
+      new RunRefused({
+        reason: `no Xcode project, workspace or Package.swift in ${directory} or the two levels below it: run xct init where the tests are`,
+      }),
+    NoSchemeToTest: ({ path }) =>
+      new RunRefused({
+        reason: `${path} has no scheme: open it in Xcode once, or share a scheme`,
       }),
   })
 

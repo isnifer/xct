@@ -66,7 +66,9 @@ Or take `xct-darwin-arm64.tar.gz` or `xct-darwin-x86_64.tar.gz` from the
 
 ## Quick start
 
-`xct.config.ts` at the root of the project names the devices and the runs xct makes on them:
+`xct.config.ts` at the root of the project names the devices and the runs xct makes on them. `xct init` writes one
+from the answers to a few questions: which projects, workspaces and packages to test, which schemes, on this Mac and
+which simulators; then it checks it as `xct doctor` does.
 
 ```ts
 import { defineConfig } from '@isnifer/xct'

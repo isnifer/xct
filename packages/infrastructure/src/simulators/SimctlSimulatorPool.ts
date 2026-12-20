@@ -1,3 +1,4 @@
+import DevicePlatform from '@xct/application/config/DevicePlatform'
 import type Simulator from '@xct/application/config/Simulator'
 import SimulatorPool from '@xct/application/ports/SimulatorPool'
 import Destination from '@xct/domain/value-objects/Destination'
@@ -6,6 +7,7 @@ import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
+import * as Schema from 'effect/Schema'
 import ProcessLocks from '#infrastructure/locks/ProcessLocks'
 import captureCommand from '#infrastructure/process/captureCommand'
 import chooseSimulator from '#infrastructure/simulators/chooseSimulator'
@@ -41,6 +43,7 @@ const REDUCE_MOTION_MOST_CHECKS = 30
  * drops them: a simulator xct boots run after run piles up gigabytes. With them gone the wallpaper draws afresh.
  */
 const POSTER_STORE = 'Library/Application Support/PRBPosterExtensionDataStore'
+const isPlatform = Schema.is(DevicePlatform)
 /** Simulators found or created with `simctl`, locked against other xct processes, set up as their device says. */
 const SimctlSimulatorPool = Layer.effect(
   SimulatorPool,
@@ -201,6 +204,19 @@ const SimctlSimulatorPool = Layer.effect(
     })
 
     return SimulatorPool.of({
+      runtimes: Effect.map(loadCatalog, catalog =>
+        catalog.runtimes.flatMap(runtime =>
+          runtime.isAvailable && isPlatform(runtime.platform)
+            ? [
+                {
+                  platform: runtime.platform,
+                  version: runtime.version,
+                  models: runtime.supportedDeviceTypes.map(({ name }) => name),
+                },
+              ]
+            : [],
+        ),
+      ),
       find: Effect.fn('SimctlSimulatorPool.find')(function* (device: typeof Simulator.Type) {
         const choice = yield* chooseSimulator(yield* loadCatalog, device, 1)
         return {

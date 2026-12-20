@@ -9,6 +9,7 @@ import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import ShowSimulatorScreenRequest from '@xct/application/requests/ShowSimulatorScreenRequest'
 import RunEvents from '@xct/application/services/RunEvents'
 import CheckSetupUseCase from '@xct/application/usecases/CheckSetupUseCase'
+import CreateConfigUseCase from '@xct/application/usecases/CreateConfigUseCase'
 import ListTestsUseCase from '@xct/application/usecases/ListTestsUseCase'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import ShowSimulatorScreenUseCase from '@xct/application/usecases/ShowSimulatorScreenUseCase'
@@ -48,6 +49,7 @@ import refuse from '#cli/errors/refuse'
 import ReportNotWritten from '#cli/errors/ReportNotWritten'
 import RunsNotPassed from '#cli/errors/RunsNotPassed'
 import SetupNotReady from '#cli/errors/SetupNotReady'
+import PromptQuestions from '#cli/init/PromptQuestions'
 import chooseReporters from '#cli/report/chooseReporters'
 import formatAttempt from '#cli/report/formatAttempt'
 import formatGitHubAnnotations from '#cli/report/formatGitHubAnnotations'
@@ -77,6 +79,7 @@ const HIDE_CURSOR = '\u001B[?25l'
 const SHOW_CURSOR = '\u001B[?25h'
 const NOT_BOOTED_RECHECK = Duration.seconds(1)
 const NO_SCREEN_RECHECK = Duration.millis(500)
+const CONFIGURATION_DOCS = 'https://github.com/isnifer/xct/blob/master/docs/configuration.md'
 const NEXT_FRAME = Duration.millis(200)
 const ON_GITHUB_ACTIONS = process.env.GITHUB_ACTIONS === 'true'
 /** Where a document reporter writes without `--output-file`, under `.xct/<reporter>/` next to xct.config.ts, and how it names itself, as vitest writes `.vitest/json/output.json`. */
@@ -543,23 +546,52 @@ const list = Command.make(
   ),
 )
 
+const checkSetup = Effect.fn('checkSetup')(function* () {
+  const path = yield* Path.Path
+  const { file, checks } = yield* CheckSetupUseCase.use(useCase =>
+    useCase.execute(path.resolve('.')),
+  ).pipe(Effect.mapError(refuse))
+  yield* Console.log(formatSetupChecks(file, checks))
+  const problems = checks.filter(check => check.level === 'failure').length
+  if (problems > 0) {
+    return yield* new SetupNotReady({ problems })
+  }
+})
+
 const doctor = Command.make(
   'doctor',
   {},
-  Effect.fn('xct doctor')(function* () {
-    const path = yield* Path.Path
-    const { file, checks } = yield* CheckSetupUseCase.use(useCase =>
-      useCase.execute(path.resolve('.')),
-    ).pipe(Effect.mapError(refuse))
-    yield* Console.log(formatSetupChecks(file, checks))
-    const problems = checks.filter(check => check.level === 'failure').length
-    if (problems > 0) {
-      return yield* new SetupNotReady({ problems })
-    }
-  }, Effect.provide(CheckSetupUseCase.layer)),
+  Effect.fn('xct doctor')(checkSetup, Effect.provide(CheckSetupUseCase.layer)),
 ).pipe(
   Command.withDescription(
     'Check xct.config.ts and that this Mac has what it names: Xcode, runtimes, models, devices, projects and schemes; nothing is built, booted or created.',
+  ),
+)
+
+const init = Command.make(
+  'init',
+  {},
+  Effect.fn('xct init')(
+    function* () {
+      const path = yield* Path.Path
+      const file = yield* CreateConfigUseCase.use(useCase =>
+        useCase.execute(path.resolve('.')),
+      ).pipe(Effect.mapError(refuse))
+      yield* Console.log(
+        `\nwrote ${file}; simulator settings, workers, retry and coverage: see ${CONFIGURATION_DOCS}\n`,
+      )
+      yield* checkSetup()
+    },
+    Effect.provide(
+      Layer.mergeAll(
+        CreateConfigUseCase.layer.pipe(Layer.provide(PromptQuestions)),
+        CheckSetupUseCase.layer,
+      ),
+    ),
+  ),
+).pipe(
+  Command.withDescription(
+    'Ask which projects, schemes and devices to test, write xct.config.ts in this directory, then check it as xct doctor does.',
   ),
 )
 
@@ -749,7 +781,7 @@ const xct = Command.make(
         )
       : Effect.void,
   ),
-  Command.withSubcommands([watch, list, doctor, sim]),
+  Command.withSubcommands([watch, list, doctor, init, sim]),
 )
 
 Bun.plugin({
@@ -782,15 +814,15 @@ Command.runWith(xct, { version: packageJson.version })(
     let signals = 0
     const onSignal = () => {
       signals += 1
-      if (signals === 1 && (commandLine[0] === 'sim' || commandLine[0] === 'list')) {
+      if (signals > 1 || commandLine[0] === 'init' || commandLine[0] === 'doctor') {
+        fiber.interruptUnsafe(fiber.id)
+      } else if (commandLine[0] === 'sim' || commandLine[0] === 'list') {
         stopRequested.resolve()
-      } else if (signals === 1) {
+      } else {
         process.stderr.write(
           '\nxct: stopping the run; xcodebuild takes up to 30 seconds to cancel the tests. Ctrl-C again quits at once.\n',
         )
         stopRequested.resolve()
-      } else {
-        fiber.interruptUnsafe(fiber.id)
       }
     }
     fiber.addObserver(exit => {

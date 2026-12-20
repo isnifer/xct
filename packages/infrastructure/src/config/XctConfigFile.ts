@@ -1,4 +1,5 @@
 import decodeXctConfig from '@xct/application/config/decodeXctConfig'
+import XctConfigExists from '@xct/application/errors/XctConfigExists'
 import XctConfigNotFound from '@xct/application/errors/XctConfigNotFound'
 import XctConfigUnreadable from '@xct/application/errors/XctConfigUnreadable'
 import XctConfigSource from '@xct/application/ports/XctConfigSource'
@@ -6,6 +7,7 @@ import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
+import renderConfigSource from './renderConfigSource'
 
 const FILE_NAME = 'xct.config.ts'
 
@@ -44,6 +46,17 @@ const XctConfigFile = Layer.effect(
     })
 
     return XctConfigSource.of({
+      create: Effect.fn('XctConfigFile.create')(function* (directory: string) {
+        const file = path.join(directory, FILE_NAME)
+        if (yield* fileSystem.exists(file).pipe(Effect.orDie)) {
+          return yield* new XctConfigExists({ file })
+        }
+        return {
+          file,
+          write: config =>
+            fileSystem.writeFileString(file, renderConfigSource(config)).pipe(Effect.orDie),
+        }
+      }),
       find: Effect.fn('XctConfigFile.find')(function* (start: string) {
         const { directory, file } = yield* findFrom(path.resolve(start), start)
         return { file, directory, config: yield* load(file) }

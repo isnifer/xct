@@ -44,6 +44,42 @@ layer(XcodebuildSchemeCatalog.pipe(Layer.provideMerge(BunServices.layer)), {
     XCODEBUILD_LIST_TIMEOUT,
   )
 
+  it.effect(
+    'finds the projects, workspaces and packages two levels down, outside build output and dependencies',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const directory = yield* fileSystem.makeTempDirectoryScoped()
+        yield* Effect.forEach(
+          [
+            'Package.swift',
+            'iOS/App.xcodeproj/project.xcworkspace/contents.xcworkspacedata',
+            'Apps/Team/Team.xcworkspace/contents.xcworkspacedata',
+            'Apps/Team/Kit/Package.swift',
+            'Apps/Team/Deep/Deep.xcodeproj/project.pbxproj',
+            'Pods/Pods.xcodeproj/project.pbxproj',
+            '.build/checkouts/Tool/Package.swift',
+            'node_modules/native/Native.xcodeproj/project.pbxproj',
+          ],
+          file =>
+            Effect.andThen(
+              fileSystem.makeDirectory(`${directory}/${file.split('/').slice(0, -1).join('/')}`, {
+                recursive: true,
+              }),
+              fileSystem.writeFileString(`${directory}/${file}`, ''),
+            ),
+          { concurrency: 1 },
+        )
+        const catalog = yield* SchemeCatalog
+
+        expect(yield* catalog.containers(directory)).toStrictEqual([
+          { kind: 'package', path: '.' },
+          { kind: 'workspace', path: 'Apps/Team/Team.xcworkspace' },
+          { kind: 'project', path: 'iOS/App.xcodeproj' },
+        ])
+      }),
+  )
+
   it.effect.skipIf(isOff)(
     'says what xcodebuild says when nothing is where a run tests',
     () =>
