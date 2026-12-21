@@ -1,6 +1,6 @@
 {
   "name": "@isnifer/vitest-xcode",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "Vitest plugin and custom pool for running XCTest and Swift Testing suites through xct.",
   "license": "MIT",
   "repository": {
