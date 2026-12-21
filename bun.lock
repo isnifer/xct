@@ -17,7 +17,7 @@
     },
     "apps/cli": {
       "name": "@isnifer/xct",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "dependencies": {
         "@effect/platform-bun": "4.2.1",
         "@xct/application": "workspace:*",
