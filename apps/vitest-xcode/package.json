@@ -16,6 +16,10 @@
   },
   "scripts": {
     "build": "bun build src/bun.ts --outdir dist --target bun --format esm --external vitest --external effect --external @effect/platform-bun && bun build src/node.ts --outdir dist --target node --format esm --external vitest --external effect --external @effect/platform-node",
+    "demo": "node ../../node_modules/.bin/vitest run --config ../../Fixtures/Sample/vitest.config.ts",
+    "demo:bun": "bun --bun vitest run --config ../../Fixtures/Sample/vitest.config.ts",
+    "demo:failing": "SAMPLE_RUN=failing node ../../node_modules/.bin/vitest run --config ../../Fixtures/Sample/vitest.config.ts",
+    "test:integration": "bun run build && XCT_INTEGRATION=1 bun --bun vitest run src/xcode.integration.test.ts",
     "lint:effect": "bun --bun effect-tsgo diagnostics --project tsconfig.json --format pretty"
   },
   "dependencies": {
