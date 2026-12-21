@@ -1,8 +1,16 @@
 {
   "name": "@isnifer/vitest-xcode",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.20.1",
   "description": "Vitest plugin and custom pool for running XCTest and Swift Testing suites through xct.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/isnifer/xct.git",
+    "directory": "apps/vitest-xcode"
+  },
+  "os": [
+    "darwin"
+  ],
   "type": "module",
   "imports": {
     "#vitest-xcode/*": "./src/*.ts"
