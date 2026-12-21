@@ -18,7 +18,7 @@
     },
     "apps/cli": {
       "name": "@isnifer/xct",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "dependencies": {
         "@effect/platform-bun": "4.2.1",
         "@xct/application": "workspace:*",
@@ -33,7 +33,7 @@
     },
     "apps/vitest-xcode": {
       "name": "@isnifer/vitest-xcode",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "dependencies": {
         "@effect/platform-bun": "4.2.1",
         "@effect/platform-node": "4.2.1",
