@@ -9,7 +9,8 @@ import isRecordedSnapshot from '#infrastructure/xcodebuild/isRecordedSnapshot'
 
 /**
  * The attempts of a run as xcodebuild's result stream tells them. An event it cannot read ends them with
- * `LiveProgressLost`: Apple does not document the stream, and the run's results come from its result bundle anyway.
+ * `LiveProgressLost` naming its line, which stays in the stream file: Apple does not document the stream, and the run's
+ * results come from its result bundle anyway.
  * A test's failures come in its log section before it finishes: one whose every failure is a snapshot
  * swift-snapshot-testing recorded passed, and once a stop is requested, one the stop ended is skipped, as in the run's
  * report.
@@ -51,8 +52,10 @@ export default function followTestAttempts<Stop>(
         return [seen, []] as const
       },
     ),
-    Stream.catchTag('SchemaError', error =>
-      Stream.make(LiveProgressLost.make({ reason: error.message })),
+    Stream.catchTag('ResultStreamLineUnreadable', ({ line }) =>
+      Stream.make(
+        LiveProgressLost.make({ reason: `line ${line} of ${stream} is no event xct reads` }),
+      ),
     ),
   )
 }

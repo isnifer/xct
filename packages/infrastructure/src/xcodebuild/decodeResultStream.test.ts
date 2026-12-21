@@ -6,6 +6,7 @@ import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
 import decodeResultStream from './decodeResultStream'
 import ResultStreamEvent from './ResultStreamEvent'
+import ResultStreamLineUnreadable from './ResultStreamLineUnreadable'
 
 const fixture = `${import.meta.dirname}/../../fixtures/result-stream.json`
 
@@ -30,13 +31,18 @@ layer(BunFileSystem.layer)('decodeResultStream', it => {
     }),
   )
 
-  it.effect('fails on a line that is no event', () =>
+  it.effect('fails with the number of the first line that is no event', () =>
     Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const [first] = (yield* fileSystem.readFileString(fixture)).split('\n')
+
       const failure = yield* Effect.flip(
-        Stream.runCollect(decodeResultStream(Stream.make(new TextEncoder().encode('{"name":\n')))),
+        Stream.runCollect(
+          decodeResultStream(Stream.make(new TextEncoder().encode(`${first}\n{"name":\n`))),
+        ),
       )
 
-      expect(failure._tag).toBe('SchemaError')
+      expect(failure).toStrictEqual(new ResultStreamLineUnreadable({ line: 2 }))
     }),
   )
 })

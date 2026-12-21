@@ -56,10 +56,13 @@ layer(BunFileSystem.layer)('followTestAttempts', it => {
           lines[2] ?? '',
         ])
 
-        expect(output.map(event => event._tag)).toStrictEqual(['TestAttempt', 'LiveProgressLost'])
-        expect(output[1] instanceof LiveProgressLost && output[1].reason).toContain(
-          'Expected "Success" | "Failure" | "Skipped" | "Expected Failure"\n  at ["structuredPayload"]["test"]["testStatus"]["_value"]',
-        )
+        expect([
+          output.map(event => event._tag),
+          output[1] instanceof LiveProgressLost && output[1].reason,
+        ]).toStrictEqual([
+          ['TestAttempt', 'LiveProgressLost'],
+          expect.stringMatching(/^line 2 of \/.+\/stream\.json is no event xct reads$/),
+        ])
       }),
   )
 

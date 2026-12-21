@@ -1,6 +1,8 @@
+import * as Effect from 'effect/Effect'
 import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
 import ResultStreamEvent from './ResultStreamEvent'
+import ResultStreamLineUnreadable from './ResultStreamLineUnreadable'
 
 const decodeEvent = Schema.decodeEffect(Schema.fromJsonString(ResultStreamEvent))
 
@@ -9,6 +11,10 @@ export default function decodeResultStream<E, R>(bytes: Stream.Stream<Uint8Array
   return bytes.pipe(
     Stream.decodeText(),
     Stream.splitLines,
-    Stream.mapEffect(line => decodeEvent(line)),
+    Stream.mapEffect((line, index) =>
+      decodeEvent(line).pipe(
+        Effect.mapError(() => new ResultStreamLineUnreadable({ line: index + 1 })),
+      ),
+    ),
   )
 }
