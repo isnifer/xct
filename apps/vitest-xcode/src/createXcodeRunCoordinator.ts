@@ -4,6 +4,7 @@ import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import RunEvents from '@xct/application/services/RunEvents'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import type RunReport from '@xct/domain/entities/RunReport'
+import type RunEvent from '@xct/domain/events/RunEvent'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
 import type ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
@@ -17,9 +18,12 @@ import type * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import type * as Path from 'effect/Path'
 import type { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
+import * as Stream from 'effect/Stream'
 import filterReportsForFile from '#vitest-xcode/filterReportsForFile'
 import inlineXctConfigSource from '#vitest-xcode/inlineXctConfigSource'
 import parseSwiftTestFilters from '#vitest-xcode/parseSwiftTestFilters'
+import { narrowFiltersByTestName } from '#vitest-xcode/resolveVitestRunOptions'
+import type { ResolvedVitestRunOptions } from '#vitest-xcode/resolveVitestRunOptions'
 import type XcodePluginOptions from '#vitest-xcode/XcodePluginOptions'
 
 export const XCT_CACHES = `${homedir()}/Library/Caches/xct`
@@ -36,6 +40,7 @@ type ActiveBatch = {
   readonly filtersByFile: ReadonlyMap<string, ReadonlyArray<string>>
   readonly remaining: Set<string>
   readonly firstFile: string
+  readonly listeners: Set<(event: RunEvent) => void>
   readonly promise: Promise<ReadonlyArray<RunReport>>
   readonly cancel: () => void
 }
@@ -45,6 +50,8 @@ export type XcodeRunCoordinator = {
     root: string,
     filepath: string,
     plannedFiles: ReadonlyArray<string>,
+    vitestOptions: ResolvedVitestRunOptions,
+    onEvent?: (event: RunEvent) => void,
   ) => Promise<ReadonlyArray<RunReport>>
   readonly cancel: () => void
 }
@@ -69,7 +76,8 @@ function makeXctLayer(pluginOptions: XcodePluginOptions, runtime: XcodeRuntime) 
 
 /**
  * Coordinates parallel Vitest workers so all planned Swift files in a test run share a single `RunTestsUseCase`
- * execution (one `build-for-testing` and one `test-without-building`), then slices the results per file.
+ * execution (one `build-for-testing` and one `test-without-building`), streams live `RunEvent`s, and slices the
+ * final results per file.
  */
 export default function createXcodeRunCoordinator(
   pluginOptions: XcodePluginOptions,
@@ -78,10 +86,15 @@ export default function createXcodeRunCoordinator(
   const xctLayer = makeXctLayer(pluginOptions, runtime)
   let activeBatch: ActiveBatch | null = null
 
-  function startBatch(root: string, files: ReadonlyArray<string>): ActiveBatch {
+  function startBatch(
+    root: string,
+    files: ReadonlyArray<string>,
+    vitestOptions: ResolvedVitestRunOptions,
+  ): ActiveBatch {
     let cancelFn: (() => void) | null = null
     const filtersByFile = new Map<string, ReadonlyArray<string>>()
     const remaining = new Set(files)
+    const listeners = new Set<(event: RunEvent) => void>()
     const firstFile = files[0] ?? ''
 
     const promise = (async () => {
@@ -105,15 +118,24 @@ export default function createXcodeRunCoordinator(
       if (allFilters.length === 0) {
         return []
       }
+      const narrowedFilters = narrowFiltersByTestName(allFilters, vitestOptions.testNamePattern)
       return Effect.runPromise(
         Effect.scoped(
           Effect.gen(function* () {
             const useCase = yield* RunTestsUseCase
+            const events = yield* RunEvents
             const services = yield* Effect.context()
             const stop = yield* Deferred.make<void>()
             cancelFn = () => {
               Effect.runSyncWith(services)(Deferred.succeed(stop, undefined))
             }
+            yield* Stream.runForEach(events.subscribe, event =>
+              Effect.sync(() => {
+                for (const listener of listeners) {
+                  listener(event)
+                }
+              }),
+            ).pipe(Effect.forkScoped)
             try {
               return yield* useCase.execute(
                 RunTestsRequest.make({
@@ -121,15 +143,15 @@ export default function createXcodeRunCoordinator(
                   runs: [...(pluginOptions.runs ?? [])],
                   devices: [...(pluginOptions.devices ?? [])],
                   physical: pluginOptions.physical ?? false,
-                  bail: 0,
-                  retry: null,
+                  bail: vitestOptions.bail,
+                  retry: vitestOptions.retry,
                   repeat: null,
                   iterations: null,
                   coverage: false,
                   lastFailed: false,
                   passWithNoTests: true,
-                  updateSnapshots: false,
-                  filters: allFilters,
+                  updateSnapshots: vitestOptions.updateSnapshots,
+                  filters: [...narrowedFilters],
                   xcodebuildArgs: [...(pluginOptions.xcodebuildArgs ?? [])],
                 }),
                 Deferred.await(stop),
@@ -147,6 +169,7 @@ export default function createXcodeRunCoordinator(
       filtersByFile,
       remaining,
       firstFile,
+      listeners,
       promise,
       cancel: () => {
         cancelFn?.()
@@ -155,23 +178,37 @@ export default function createXcodeRunCoordinator(
   }
 
   return {
-    async runForFile(root, filepath, plannedFiles) {
+    async runForFile(root, filepath, plannedFiles, vitestOptions, onEvent) {
       const files = plannedFiles.includes(filepath) ? plannedFiles : [filepath]
       if (
         activeBatch === null
         || activeBatch.root !== root
         || !activeBatch.remaining.has(filepath)
       ) {
-        activeBatch = startBatch(root, files)
+        activeBatch = startBatch(root, files, vitestOptions)
       }
       const batch = activeBatch
-      const reports = await batch.promise
-      batch.remaining.delete(filepath)
-      if (batch.remaining.size === 0 && activeBatch === batch) {
-        activeBatch = null
+      if (onEvent !== undefined) {
+        batch.listeners.add(onEvent)
       }
-      const fileFilters = batch.filtersByFile.get(filepath) ?? []
-      return filterReportsForFile(reports, fileFilters, filepath === batch.firstFile)
+      try {
+        const reports = await batch.promise
+        batch.remaining.delete(filepath)
+        if (batch.remaining.size === 0 && activeBatch === batch) {
+          activeBatch = null
+        }
+        const fileFilters = batch.filtersByFile.get(filepath) ?? []
+        return filterReportsForFile(
+          reports,
+          fileFilters,
+          filepath === batch.firstFile,
+          vitestOptions.testNamePattern,
+        )
+      } finally {
+        if (onEvent !== undefined) {
+          batch.listeners.delete(onEvent)
+        }
+      }
     },
     cancel() {
       activeBatch?.cancel()

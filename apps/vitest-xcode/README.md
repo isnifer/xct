@@ -97,6 +97,7 @@ npx vitest                            # watch mode
 npx vitest run                        # every Swift test file (Node.js)
 bun --bun vitest run                  # native Bun build
 npx vitest run SwiftTestingTests.swift # filter by Swift file
+npx vitest run -t testAdds            # filter by test name (--bail, --retry, -u also forwarded)
 ```
 
 ## Options

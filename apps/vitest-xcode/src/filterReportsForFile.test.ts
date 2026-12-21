@@ -88,4 +88,17 @@ describe(filterReportsForFile, () => {
     expect(filterReportsForFile([failedBuild], ['BrokenTests'], true)).toHaveLength(1)
     expect(filterReportsForFile([failedBuild], ['BrokenTests'], false)).toHaveLength(0)
   })
+
+  it('filters tests further when Vitest testNamePattern is set', () => {
+    const report = makeBatchReport()
+    const filtered = filterReportsForFile(
+      [report],
+      ['Addition', 'ArithmeticTests'],
+      false,
+      /testAdds/,
+    )
+    expect(filtered[0]?.tests.map(test => test.id.toString())).toStrictEqual([
+      'SampleTests/ArithmeticTests/testAdds()',
+    ])
+  })
 })

@@ -10,6 +10,14 @@ function matchesFileFilters(test: TestResult, filters: ReadonlySet<string>): boo
   return filters.has(test.id.name) || filters.has(bareName)
 }
 
+function matchesTestName(test: TestResult, pattern: RegExp | null): boolean {
+  if (pattern === null) {
+    return true
+  }
+  const fullDisplay = [...test.id.suite, test.id.name].join(' ')
+  return pattern.test(fullDisplay) || pattern.test(test.id.toString())
+}
+
 /**
  * Slices shared `RunReport`s from a batched xcodebuild run down to the tests belonging to one Swift file.
  * Build-level and run-level errors are attached only when `includeRunErrors` is true so they are not repeated per file.
@@ -18,6 +26,7 @@ export default function filterReportsForFile(
   reports: ReadonlyArray<RunReport>,
   fileFilters: ReadonlyArray<string>,
   includeRunErrors: boolean,
+  testNamePattern: RegExp | null = null,
 ): ReadonlyArray<RunReport> {
   const filterSet = new Set(fileFilters)
   const sliced: Array<RunReport> = []
@@ -30,7 +39,9 @@ export default function filterReportsForFile(
       continue
     }
 
-    const tests = report.tests.filter(test => matchesFileFilters(test, filterSet))
+    const tests = report.tests.filter(
+      test => matchesFileFilters(test, filterSet) && matchesTestName(test, testNamePattern),
+    )
     const errors = includeRunErrors ? report.errors : []
     if (tests.length === 0 && errors.length === 0) {
       continue

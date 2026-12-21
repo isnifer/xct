@@ -1,8 +1,10 @@
 import { EventEmitter } from 'node:events'
+import { TestRunner } from 'vitest'
 import { createMethodsRPC } from 'vitest/node'
 import type { PoolOptions, PoolWorker, WorkerRequest } from 'vitest/node'
 import buildVitestFileTask from '#vitest-xcode/buildVitestFileTask'
 import type { XcodeRunCoordinator, XcodeRuntime } from '#vitest-xcode/createXcodeRunCoordinator'
+import resolveVitestRunOptions from '#vitest-xcode/resolveVitestRunOptions'
 
 export default function createXcodePoolWorker(
   options: PoolOptions,
@@ -18,11 +20,19 @@ export default function createXcodePoolWorker(
     const rpc = createMethodsRPC(project, { collect: message.type === 'collect' })
     const root = project.config.root
     const plannedFiles = project.vitest.state.getPaths().filter(file => file.endsWith('.swift'))
+    const vitestOptions = resolveVitestRunOptions({
+      bail: project.vitest.config.bail,
+      retry: project.config.retry,
+      updateSnapshot: project.vitest.config.snapshotOptions.updateSnapshot,
+      testNamePattern: project.vitest.config.testNamePattern,
+    })
 
     try {
       for (const spec of message.context.files) {
         const filepath = spec.filepath
-        const reports = await coordinator.runForFile(root, filepath, plannedFiles)
+        rpc.onQueued(TestRunner.createFileTask(filepath, root, project.name, 'xcode'))
+
+        const reports = await coordinator.runForFile(root, filepath, plannedFiles, vitestOptions)
 
         const { file, packs, events } = buildVitestFileTask({
           filepath,
@@ -32,7 +42,6 @@ export default function createXcodePoolWorker(
           reports,
         })
 
-        rpc.onQueued(file)
         await rpc.onCollected([file])
         await rpc.onTaskUpdate(packs, events)
       }
