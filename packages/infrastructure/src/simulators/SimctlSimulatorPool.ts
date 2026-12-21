@@ -76,6 +76,7 @@ const SimctlSimulatorPool = Layer.effect(
         increaseContrast,
         contentSize,
         reduceMotion,
+        logging,
       } = settings
       if (hardwareKeyboard !== undefined) {
         yield* run('/usr/bin/defaults', [
@@ -124,7 +125,12 @@ const SimctlSimulatorPool = Layer.effect(
           : [['increase_contrast', increaseContrast ? 'enabled' : 'disabled']]),
         ...(contentSize === undefined ? [] : [['content_size', contentSize]]),
       ]
-      if (statusBar !== undefined || ui.length > 0 || reduceMotion !== undefined) {
+      if (
+        statusBar !== undefined
+        || ui.length > 0
+        || reduceMotion !== undefined
+        || logging !== undefined
+      ) {
         yield* simctl('bootstatus', udid, '-b')
       }
       if (reduceMotion !== undefined) {
@@ -165,6 +171,23 @@ const SimctlSimulatorPool = Layer.effect(
             yield* writeReduceMotion
           }
         }
+      }
+      if (logging !== undefined) {
+        yield* Effect.forEach(
+          Object.entries(logging),
+          ([subsystem, level]) =>
+            simctl(
+              'spawn',
+              udid,
+              'log',
+              'config',
+              '--subsystem',
+              subsystem,
+              '--mode',
+              `level:${level}`,
+            ),
+          { concurrency: 1 },
+        )
       }
       if (statusBar !== undefined) {
         yield* simctl(

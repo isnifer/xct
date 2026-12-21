@@ -287,6 +287,48 @@ describe(decodeXctConfig, () => {
     }),
   )
 
+  it.effect('takes the subsystem logging levels log config takes', () =>
+    Effect.gen(function* () {
+      expect(
+        yield* problemsOf(
+          withOneRun({
+            simulators: {
+              tv: {
+                platform: 'tvOS',
+                model: 'Apple TV',
+                settings: {
+                  logging: {
+                    'com.apple.dt.xctest': 'off',
+                    'com.example.app': 'debug',
+                  },
+                },
+              },
+              phone: {
+                platform: 'iOS',
+                model: 'iPhone',
+                settings: {
+                  logging: { 'com.apple.dt.xctest': 'verbose' },
+                },
+              },
+              bad: {
+                platform: 'iOS',
+                model: 'iPhone',
+                settings: {
+                  logging: { '-bad': 'off' },
+                },
+              },
+              pad: { platform: 'iOS', model: 'iPad', settings: { logging: {} } },
+            },
+          }),
+        ),
+      ).toStrictEqual([
+        'simulators.phone.settings.logging.com.apple.dt.xctest Expected "off" | "default" | "info" | "debug"',
+        'simulators.bad.settings.logging.-bad "-bad" cannot start with "-"',
+        'simulators.pad.settings.logging must name at least one subsystem',
+      ])
+    }),
+  )
+
   it.effect('refuses the settings iOS alone has on another platform', () =>
     Effect.gen(function* () {
       expect(

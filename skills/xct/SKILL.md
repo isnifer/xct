@@ -56,6 +56,8 @@ what it names; 130 interrupted. With several runs or devices the worst status wi
      `passwordAutoFill: false` when the app signs in. For screenshot tests fix what changes between runs:
      `reduceMotion: true` (iOS and tvOS), and on iOS `appearance: 'light'`, `contentSize: 'large'` and
      `statusBar: { time: '9:41', dataNetwork: 'wifi', wifiMode: 'active', wifiBars: 3, batteryState: 'charged', batteryLevel: 100 }`.
+     To change per-subsystem `os_log` levels (for example silencing `com.apple.dt.xctest` on iOS 17 simulators), set
+     `logging: { 'com.apple.dt.xctest': 'off' }` (`'off' | 'default' | 'info' | 'debug'`).
    - A run has `name`, `devices`, at most one of `project`, `workspace` or `package` (paths relative to the file),
      an optional `scheme` (needed when the directory has several), and optional `xcodebuildArgs`, `testEnvironment`
      (variables the tests see), `workers`, `retry`, `slowTestThreshold` (milliseconds) and `coverage`

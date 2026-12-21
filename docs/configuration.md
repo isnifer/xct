@@ -60,6 +60,9 @@ Each device is declared once, under a name of your choice, in one of three secti
   - `reduceMotion` turns on Reduce Motion, which UIKit, SwiftUI and the tvOS focus engine follow, so snapshots catch no
     half-finished animation. xct reads it back and writes it again until it holds: right after its first boot a
     simulator can reset it.
+  - `logging` sets per-subsystem os_log levels (`off`, `default`, `info`, `debug`) with
+    `xcrun simctl spawn <udid> log config --subsystem <name> --mode level:<level>`, e.g.
+    `logging: { 'com.apple.dt.xctest': 'off' }`, including on every simulator copy xct makes.
   - `appearance` (`light`, `dark`), `increaseContrast` and `contentSize`, the Dynamic Type size such as `large` or
     `accessibility-large` (iOS), as `xcrun simctl ui` sets them.
 

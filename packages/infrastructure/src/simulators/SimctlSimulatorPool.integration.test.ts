@@ -68,6 +68,7 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
                   batteryLevel: 100,
                 },
                 reduceMotion: true,
+                logging: { 'com.apple.dt.xctest': 'off' },
               },
             },
             [],
@@ -99,6 +100,17 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
               'com.apple.Accessibility',
               'ReduceMotionEnabled',
             ),
+            logging: yield* read(
+              'xcrun',
+              'simctl',
+              'spawn',
+              udid,
+              'log',
+              'config',
+              '--subsystem',
+              'com.apple.dt.xctest',
+              '--status',
+            ),
             statusBar: yield* read('xcrun', 'simctl', 'status_bar', udid, 'list'),
             hardwareKeyboard: yield* read(
               'defaults',
@@ -118,6 +130,7 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
           seen.state,
           seen.passwordAutoFill,
           seen.reduceMotion,
+          seen.logging,
           seen.statusBar.split('\n').slice(2),
           seen.hardwareKeyboard.includes(`"${udid}" =     {\n        ConnectHardwareKeyboard = 0;`),
           after?.state,
@@ -125,6 +138,7 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
           'Booted',
           ['false', 'false', 'false'],
           '1',
+          expect.stringContaining('OFF'),
           [
             `Time: ${new Date(MUON_STATUS_BAR_TIME).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`,
             'Battery State: 2, Battery Level: 100, Not Charging: 0',
@@ -226,6 +240,60 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
         expect(reduceMotion).toBe('1')
       }).pipe(
         Effect.ensuring(Effect.sync(() => Bun.spawnSync(['xcrun', 'simctl', 'delete', SIMULATOR]))),
+      ),
+    BOOT_AND_SET_UP_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'applies logging levels to every simulator copy it creates',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const caches = yield* fileSystem.makeTempDirectoryScoped()
+        const device = {
+          name: 'iphone',
+          platform: 'iOS' as const,
+          model: 'iPhone 18 Pro',
+          simulator: SIMULATOR,
+          settings: { logging: { 'com.apple.dt.xctest': 'off' as const } },
+        }
+
+        const statuses = yield* Effect.gen(function* () {
+          const pool = yield* SimulatorPool
+          const first = yield* pool.reserve(device, [])
+          const second = yield* pool.reserve(device, [first.udid])
+          return yield* Effect.forEach(
+            [first.udid, second.udid],
+            udid =>
+              read(
+                'xcrun',
+                'simctl',
+                'spawn',
+                udid,
+                'log',
+                'config',
+                '--subsystem',
+                'com.apple.dt.xctest',
+                '--status',
+              ),
+            { concurrency: 1 },
+          )
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(bunProcessLocks(caches)))),
+        )
+
+        expect(statuses).toStrictEqual([
+          expect.stringContaining('OFF'),
+          expect.stringContaining('OFF'),
+        ])
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            Bun.spawnSync(['xcrun', 'simctl', 'delete', SIMULATOR])
+            Bun.spawnSync(['xcrun', 'simctl', 'delete', `${SIMULATOR} 2`])
+          }),
+        ),
       ),
     BOOT_AND_SET_UP_TIMEOUT,
   )

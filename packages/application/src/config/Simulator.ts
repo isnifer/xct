@@ -1,6 +1,7 @@
 import * as Schema from 'effect/Schema'
 import DevicePlatform from '#application/config/DevicePlatform'
 import { KNOWN_MODELS, KNOWN_VERSIONS } from '#application/config/knownSimulators.generated'
+import Logging from '#application/config/Logging'
 import StatusBar from '#application/config/StatusBar'
 
 /** Settings simctl supports on iOS only: tvOS answers "unsupported" to them (checked with Xcode 27.2). */
@@ -56,6 +57,8 @@ const Simulator = Schema.Struct({
         ]),
       ),
       reduceMotion: Schema.optionalKey(Schema.Boolean),
+      /** Per-subsystem logging levels applied with `log config --subsystem <name> --mode level:<level>`. */
+      logging: Schema.optionalKey(Logging),
     }),
   ),
 }).check(
