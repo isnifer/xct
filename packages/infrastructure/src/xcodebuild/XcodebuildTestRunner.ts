@@ -24,6 +24,7 @@ import * as SemVer from 'effect/SemVer'
 import * as Stream from 'effect/Stream'
 import explainPlatformError from '#infrastructure/explainPlatformError'
 import ProcessLocks from '#infrastructure/locks/ProcessLocks'
+import captureCommand from '#infrastructure/process/captureCommand'
 import explainTestRunExit from '#infrastructure/xcodebuild/explainTestRunExit'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
@@ -46,6 +47,22 @@ import XcresultSchemaVersion from '#infrastructure/xcresult/XcresultSchemaVersio
 /** The error a result bundle holds for a build that failed before the compiler ran, such as a missing scheme. */
 const isExitCodeOnly = (issue: Issue) =>
   issue.message.startsWith('xcodebuild encountered an error (')
+
+/**
+ * What an Xcode tool printed, or an issue with what it said when it failed, such as on a result bundle a full disk or a
+ * killed xcodebuild left unfinished.
+ */
+const runXcodeTool = (tool: ReadonlyArray<string>, options: ReadonlyArray<string>) =>
+  captureCommand(ChildProcess.make('xcrun', [...tool, ...options])).pipe(
+    Effect.map(({ stdout, stderr, exitCode }) =>
+      exitCode === 0
+        ? stdout
+        : Issue.make({
+            message: `xcrun ${tool.join(' ')} exited with ${exitCode}: ${stderr.split('\n')[0]}`,
+            location: null,
+          }),
+    ),
+  )
 
 /** The variable swift-snapshot-testing reads its record mode from: `failed` rewrites the references that do not match, `never` records nothing. */
 const SNAPSHOT_RECORD_MODE = 'SNAPSHOT_TESTING_RECORD'
@@ -189,19 +206,15 @@ const XcodebuildTestRunner = Layer.effect(
           Signaled: () => true,
         })
       ) {
-        const bundleErrors = (yield* fileSystem.exists(buildBundle))
-          ? yield* decodeBuildErrors(
-              yield* spawner.string(
-                ChildProcess.make('xcrun', [
-                  'xcresulttool',
-                  'get',
-                  'build-results',
-                  '--path',
-                  buildBundle,
-                ]),
-              ),
-            )
-          : []
+        const bundleRead = (yield* fileSystem.exists(buildBundle))
+          ? yield* runXcodeTool(['xcresulttool', 'get', 'build-results'], ['--path', buildBundle])
+          : null
+        const bundleErrors =
+          typeof bundleRead === 'string'
+            ? yield* decodeBuildErrors(bundleRead)
+            : bundleRead === null
+              ? []
+              : [bundleRead]
         const logErrors = findLogErrors(yield* fileSystem.readFileString(buildLog))
         return {
           buildDuration,
@@ -449,20 +462,14 @@ const XcodebuildTestRunner = Layer.effect(
                   ),
                 )
               }
-              const results = yield* decodeTestResults(
-                yield* spawner.string(
-                  ChildProcess.make('xcrun', [
-                    'xcresulttool',
-                    'get',
-                    'test-results',
-                    'tests',
-                    '--path',
-                    bundle,
-                    '--schema-version',
-                    schemaVersion,
-                  ]),
-                ),
+              const resultsRead = yield* runXcodeTool(
+                ['xcresulttool', 'get', 'test-results'],
+                ['tests', '--path', bundle, '--schema-version', schemaVersion],
               )
+              const { results, resultsError } =
+                typeof resultsRead === 'string'
+                  ? { results: yield* decodeTestResults(resultsRead), resultsError: [] }
+                  : { results: [], resultsError: [resultsRead] }
 
               const { tests, exportError } = results.some(test => test.status === 'failed')
                 ? yield* spawner
@@ -498,30 +505,32 @@ const XcodebuildTestRunner = Layer.effect(
                     )
                 : { tests: results, exportError: [] }
               const coverage = request.coverage
-                ? yield* spawner
-                    .string(
-                      ChildProcess.make('xcrun', ['xccov', 'view', '--report', '--json', bundle]),
-                    )
-                    .pipe(
-                      Effect.flatMap(decodeCoverageReport),
-                      Effect.map(({ targets }) => ({
-                        targets: targets.map(measured =>
-                          TargetCoverage.make({ ...measured, name: measured.name.split('.')[0] }),
-                        ),
-                        coverageError: [],
-                      })),
-                      Effect.catch(error =>
-                        Effect.succeed({
-                          targets: null,
-                          coverageError: [
-                            Issue.make({
-                              message: `cannot read the line coverage of the tests: ${error.message}`,
-                              location: null,
-                            }),
-                          ],
-                        }),
+                ? yield* runXcodeTool(['xccov', 'view'], ['--report', '--json', bundle]).pipe(
+                    Effect.flatMap(read =>
+                      Effect.gen(function* () {
+                        return typeof read === 'string'
+                          ? yield* decodeCoverageReport(read)
+                          : yield* Effect.fail(read)
+                      }),
+                    ),
+                    Effect.map(({ targets }) => ({
+                      targets: targets.map(measured =>
+                        TargetCoverage.make({ ...measured, name: measured.name.split('.')[0] }),
                       ),
-                    )
+                      coverageError: [],
+                    })),
+                    Effect.catch(error =>
+                      Effect.succeed({
+                        targets: null,
+                        coverageError: [
+                          Issue.make({
+                            message: `cannot read the line coverage of the tests: ${error.message}`,
+                            location: null,
+                          }),
+                        ],
+                      }),
+                    ),
+                  )
                 : { targets: null, coverageError: [] }
               const exitErrors = yield* Effect.forEach(
                 ended,
@@ -574,7 +583,12 @@ const XcodebuildTestRunner = Layer.effect(
                   }),
                 ),
                 coverage: coverage.targets,
-                errors: [...exportError, ...coverage.coverageError, ...exitErrors.flat()],
+                errors: [
+                  ...resultsError,
+                  ...exportError,
+                  ...coverage.coverageError,
+                  ...exitErrors.flat(),
+                ],
                 log: testLog,
               })
             })

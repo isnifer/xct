@@ -1377,6 +1377,49 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'fails the run with what xcresulttool said when xcodebuild was killed before it finished its result bundle, and exits with 1',
+    () =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const project = yield* copySample
+        const testing = `test-without-building.*${XCT_CACHES}/${projectArtifactsFolder(project)}/DerivedData`
+
+        const running = yield* spawner.spawn(
+          ChildProcess.make(`${import.meta.dirname}/../dist/xct`, ['--run', 'slow'], {
+            cwd: project,
+          }),
+        )
+        const stdout = yield* Stream.mkString(Stream.decodeText(running.stdout)).pipe(
+          Effect.forkScoped,
+        )
+        const stderr = yield* Stream.mkString(Stream.decodeText(running.stderr)).pipe(
+          Effect.forkScoped,
+        )
+        yield* spawner.exitCode(ChildProcess.make('pgrep', ['-f', testing])).pipe(
+          Effect.repeat({
+            until: code => code === 0,
+            schedule: Schedule.spaced('200 millis'),
+            times: 600,
+          }),
+          TestClock.withLive,
+        )
+        yield* spawner.exitCode(ChildProcess.make('pkill', ['-KILL', '-f', testing]))
+        const exitCode = yield* running.exitCode
+
+        expect([
+          exitCode,
+          stripVTControlCharacters(yield* Fiber.join(stdout)),
+          yield* Fiber.join(stderr),
+        ]).toStrictEqual([
+          1,
+          expect.stringContaining('xcrun xcresulttool get test-results exited with 64: Error: '),
+          '',
+        ])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'writes with xct init the configuration of the picked package and device, checks it as xct doctor does, and exits with 0',
     () =>
       Effect.gen(function* () {
