@@ -1,61 +1,15 @@
 import { EventEmitter } from 'node:events'
-import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
-import RunEvents from '@xct/application/services/RunEvents'
-import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
-import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
-import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
-import type ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
-import SimctlSimulatorPool from '@xct/infrastructure/simulators/SimctlSimulatorPool'
-import XcodebuildArtifacts from '@xct/infrastructure/xcodebuild/XcodebuildArtifacts'
-import XcodebuildSchemeCatalog from '@xct/infrastructure/xcodebuild/XcodebuildSchemeCatalog'
-import XcodebuildTestRunner from '@xct/infrastructure/xcodebuild/XcodebuildTestRunner'
-import * as Deferred from 'effect/Deferred'
-import * as Effect from 'effect/Effect'
-import type * as FileSystem from 'effect/FileSystem'
-import * as Layer from 'effect/Layer'
-import type * as Path from 'effect/Path'
-import type { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import { createMethodsRPC } from 'vitest/node'
 import type { PoolOptions, PoolWorker, WorkerRequest } from 'vitest/node'
 import buildVitestFileTask from '#vitest-xcode/buildVitestFileTask'
-import parseSwiftTestFilters from '#vitest-xcode/parseSwiftTestFilters'
-import type XcodePluginOptions from '#vitest-xcode/XcodePluginOptions'
-
-export const XCT_CACHES = `${homedir()}/Library/Caches/xct`
-
-export type XcodeRuntime = {
-  readonly layer: Layer.Layer<
-    ProcessLocks | FileSystem.FileSystem | Path.Path | ChildProcessSpawner
-  >
-  readonly onStart?: () => void
-}
-
-function makeXctLayer(runtime: XcodeRuntime) {
-  return RunTestsUseCase.layer.pipe(
-    Layer.provideMerge(RunEvents.layer),
-    Layer.provide(
-      Layer.mergeAll(
-        XctConfigFile,
-        XcodebuildSchemeCatalog,
-        SimctlSimulatorPool,
-        Layer.mergeAll(XcodebuildTestRunner, LastFailedTestsFile).pipe(
-          Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: XCT_CACHES })),
-        ),
-      ).pipe(Layer.provideMerge(runtime.layer)),
-    ),
-  )
-}
+import type { XcodeRunCoordinator, XcodeRuntime } from '#vitest-xcode/createXcodeRunCoordinator'
 
 export default function createXcodePoolWorker(
   options: PoolOptions,
-  pluginOptions: XcodePluginOptions,
+  coordinator: XcodeRunCoordinator,
   runtime: XcodeRuntime,
 ): PoolWorker {
   const emitter = new EventEmitter()
-  const xctLayer = makeXctLayer(runtime)
-  let cancelCurrent: (() => void) | null = null
 
   async function executeFiles(
     message: Extract<WorkerRequest, { readonly type: 'run' | 'collect' }>,
@@ -63,51 +17,12 @@ export default function createXcodePoolWorker(
     const project = options.project
     const rpc = createMethodsRPC(project, { collect: message.type === 'collect' })
     const root = project.config.root
+    const plannedFiles = project.vitest.state.getPaths().filter(file => file.endsWith('.swift'))
 
     try {
       for (const spec of message.context.files) {
         const filepath = spec.filepath
-        const source = await readFile(filepath, 'utf8')
-        const filters = parseSwiftTestFilters(source)
-
-        const reports =
-          filters.length === 0
-            ? []
-            : await Effect.runPromise(
-                Effect.scoped(
-                  Effect.gen(function* () {
-                    const useCase = yield* RunTestsUseCase
-                    const services = yield* Effect.context()
-                    const stop = yield* Deferred.make<void>()
-                    cancelCurrent = () => {
-                      Effect.runSyncWith(services)(Deferred.succeed(stop, undefined))
-                    }
-                    try {
-                      return yield* useCase.execute(
-                        RunTestsRequest.make({
-                          start: root,
-                          runs: [...(pluginOptions.runs ?? [])],
-                          devices: [...(pluginOptions.devices ?? [])],
-                          physical: pluginOptions.physical ?? false,
-                          bail: 0,
-                          retry: null,
-                          repeat: null,
-                          iterations: null,
-                          coverage: false,
-                          lastFailed: false,
-                          passWithNoTests: true,
-                          updateSnapshots: false,
-                          filters: [...filters],
-                          xcodebuildArgs: [...(pluginOptions.xcodebuildArgs ?? [])],
-                        }),
-                        Deferred.await(stop),
-                      )
-                    } finally {
-                      cancelCurrent = null
-                    }
-                  }),
-                ).pipe(Effect.provide(xctLayer)),
-              )
+        const reports = await coordinator.runForFile(root, filepath, plannedFiles)
 
         const { file, packs, events } = buildVitestFileTask({
           filepath,
@@ -148,8 +63,6 @@ export default function createXcodePoolWorker(
       return Promise.resolve()
     },
     stop() {
-      cancelCurrent?.()
-      cancelCurrent = null
       return Promise.resolve()
     },
     send(message) {
@@ -158,12 +71,11 @@ export default function createXcodePoolWorker(
         return
       }
       if (message.type === 'stop') {
-        cancelCurrent?.()
         emitter.emit('message', { __vitest_worker_response__: true, type: 'stopped' })
         return
       }
       if (message.type === 'cancel') {
-        cancelCurrent?.()
+        coordinator.cancel()
         return
       }
       if (message.type === 'run' || message.type === 'collect') {
