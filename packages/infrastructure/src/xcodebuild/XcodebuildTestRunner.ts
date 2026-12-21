@@ -16,6 +16,7 @@ import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Match from 'effect/Match'
 import * as Option from 'effect/Option'
+import * as Path from 'effect/Path'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Schema from 'effect/Schema'
@@ -25,6 +26,7 @@ import * as Stream from 'effect/Stream'
 import explainPlatformError from '#infrastructure/explainPlatformError'
 import ProcessLocks from '#infrastructure/locks/ProcessLocks'
 import captureCommand from '#infrastructure/process/captureCommand'
+import writeFileWhole from '#infrastructure/writeFileWhole'
 import explainTestRunExit from '#infrastructure/xcodebuild/explainTestRunExit'
 import findLogErrors from '#infrastructure/xcodebuild/findLogErrors'
 import followTestAttempts from '#infrastructure/xcodebuild/followTestAttempts'
@@ -91,6 +93,7 @@ const XcodebuildTestRunner = Layer.effect(
     const artifactsRoot = yield* XcodebuildArtifacts
     const locks = yield* ProcessLocks
     const fileSystem = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner
     const services = yield* Effect.context<FileSystem.FileSystem | ChildProcessSpawner>()
     const schemaVersion = yield* spawner
@@ -154,8 +157,8 @@ const XcodebuildTestRunner = Layer.effect(
           ...(request.container === null
             ? []
             : Match.valueTags(request.container, {
-                Project: ({ path }) => ['-project', path],
-                Workspace: ({ path }) => ['-workspace', path],
+                Project: ({ path: projectPath }) => ['-project', projectPath],
+                Workspace: ({ path: workspacePath }) => ['-workspace', workspacePath],
               })),
           '-scheme',
           request.scheme,
@@ -564,7 +567,7 @@ const XcodebuildTestRunner = Layer.effect(
                 ),
               })
               yield* fileSystem.makeDirectory(`${project}/timings`, { recursive: true }).pipe(
-                Effect.andThen(fileSystem.writeFileString(timingsFile, timingsText)),
+                Effect.andThen(writeFileWhole(fileSystem, path, timingsFile, timingsText)),
                 Effect.mapError(
                   error =>
                     new ArtifactNotWritten({

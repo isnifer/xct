@@ -3,8 +3,10 @@ import LastFailedTests from '@xct/application/ports/LastFailedTests'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
+import * as Path from 'effect/Path'
 import * as Schema from 'effect/Schema'
 import explainPlatformError from '#infrastructure/explainPlatformError'
+import writeFileWhole from '#infrastructure/writeFileWhole'
 import projectArtifactsFolder from '#infrastructure/xcodebuild/projectArtifactsFolder'
 import XcodebuildArtifacts from '#infrastructure/xcodebuild/XcodebuildArtifacts'
 
@@ -17,6 +19,7 @@ const LastFailedTestsFile = Layer.effect(
   LastFailedTests,
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
     const artifacts = yield* XcodebuildArtifacts
     const directoryOf = (root: string) =>
       `${artifacts.directory}/${projectArtifactsFolder(root)}/last-failed`
@@ -40,13 +43,11 @@ const LastFailedTestsFile = Layer.effect(
                 new ArtifactNotWritten({ file: directory, reason: explainPlatformError(error) }),
             ),
           )
-        yield* fileSystem
-          .writeFileString(file, text)
-          .pipe(
-            Effect.mapError(
-              error => new ArtifactNotWritten({ file, reason: explainPlatformError(error) }),
-            ),
-          )
+        yield* writeFileWhole(fileSystem, path, file, text).pipe(
+          Effect.mapError(
+            error => new ArtifactNotWritten({ file, reason: explainPlatformError(error) }),
+          ),
+        )
       }),
     })
   }),
