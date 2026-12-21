@@ -43,7 +43,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.crash': 'text/plain',
 }
 
-function toAttachmentAnnotation(filePath: string): TestAnnotation {
+export function toAttachmentAnnotation(filePath: string): TestAnnotation {
   const extension = extname(filePath).toLowerCase()
   return {
     type: 'attachment',
@@ -55,7 +55,7 @@ function toAttachmentAnnotation(filePath: string): TestAnnotation {
   }
 }
 
-function toTestError(issue: Issue, root: string, method: string): TestError {
+export function toTestError(issue: Issue, root: string, method: string): TestError {
   if (issue.location === null) {
     return {
       name: 'XcodeTestFailure',
@@ -73,7 +73,18 @@ function toTestError(issue: Issue, root: string, method: string): TestError {
   }
 }
 
-function getOrCreateSuite(
+export function coverageThresholdError(report: RunReport): TestError | null {
+  if (report.coverage?.isBelowThreshold !== true) {
+    return null
+  }
+  const { all, threshold } = report.coverage
+  return {
+    name: 'XcodeCoverageThresholdError',
+    message: `Line coverage ${all.percent.toFixed(2)}% is below threshold ${threshold?.lines ?? 0}% (${all.coveredLines}/${all.executableLines} lines)`,
+  }
+}
+
+export function getOrCreateSuite(
   parent: RunnerTestSuite,
   file: RunnerTestFile,
   name: string,
@@ -139,7 +150,7 @@ function addTest(
   parent.tasks.push(task)
 }
 
-function finalizeSuite(suite: RunnerTestSuite): {
+export function finalizeSuite(suite: RunnerTestSuite): {
   readonly state: TaskState
   readonly duration: number
 } {
@@ -227,12 +238,9 @@ export default function buildVitestFileTask({
       fileErrors.push(toTestError(issue, root, report.scheme))
     }
 
-    if (report.coverage?.isBelowThreshold === true) {
-      const { all, threshold } = report.coverage
-      fileErrors.push({
-        name: 'XcodeCoverageThresholdError',
-        message: `Line coverage ${all.percent.toFixed(2)}% is below threshold ${threshold?.lines ?? 0}% (${all.coveredLines}/${all.executableLines} lines)`,
-      })
+    const coverageError = coverageThresholdError(report)
+    if (coverageError !== null) {
+      fileErrors.push(coverageError)
     }
 
     for (const test of report.tests) {

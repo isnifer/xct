@@ -202,6 +202,7 @@ const runAndReport = Effect.fn('runAndReport')(function* (
           RunsPlanned: followStatus,
           RunStarted: followStatus,
           RunBuilding: followStatus,
+          TestsDiscovered: () => Effect.void,
           TestAttempted: attempted =>
             Effect.forEach(
               reporters.human,

@@ -6,6 +6,7 @@ import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import type RunReport from '@xct/domain/entities/RunReport'
 import type RunEvent from '@xct/domain/events/RunEvent'
 import type TestAttempt from '@xct/domain/value-objects/TestAttempt'
+import TestId from '@xct/domain/value-objects/TestId'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
 import type ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
@@ -51,13 +52,18 @@ type ActiveBatch = {
   readonly cancel: () => void
 }
 
+export type FileRunCallbacks = {
+  readonly onDiscovered?: (testIds: ReadonlyArray<TestId>) => void
+  readonly onAttempt?: (event: FileRunEvent) => void
+}
+
 export type XcodeRunCoordinator = {
   readonly runForFile: (
     root: string,
     filepath: string,
     plannedFiles: ReadonlyArray<string>,
     vitestOptions: ResolvedVitestRunOptions,
-    onAttempt?: (event: FileRunEvent) => void,
+    callbacks?: FileRunCallbacks,
   ) => Promise<ReadonlyArray<RunReport>>
   readonly cancel: () => void
 }
@@ -160,6 +166,7 @@ export default function createXcodeRunCoordinator(
                   passWithNoTests: true,
                   updateSnapshots: vitestOptions.updateSnapshots,
                   filters: [...narrowedFilters],
+                  enumerateTests: true,
                   xcodebuildArgs: [...(pluginOptions.xcodebuildArgs ?? [])],
                 }),
                 Deferred.await(stop),
@@ -185,8 +192,37 @@ export default function createXcodeRunCoordinator(
     }
   }
 
+  function parseIdentifier(identifier: string): TestId | null {
+    const slash = identifier.indexOf('/')
+    if (slash <= 0 || slash === identifier.length - 1) {
+      return null
+    }
+    return TestId.fromIdentifier(identifier.slice(0, slash), identifier.slice(slash + 1))
+  }
+
+  function matchesFileAndPattern(
+    testId: TestId,
+    filterSet: ReadonlySet<string>,
+    testNamePattern: RegExp | null,
+  ): boolean {
+    const topSuite = testId.suite[0]
+    const bareName = testId.name.replace(/\([^)]*\)$/, '')
+    const matchesFile =
+      topSuite !== undefined
+        ? filterSet.has(topSuite)
+        : filterSet.has(testId.name) || filterSet.has(bareName)
+    if (!matchesFile) {
+      return false
+    }
+    if (testNamePattern === null) {
+      return true
+    }
+    const fullDisplay = [...testId.suite, testId.name].join(' ')
+    return testNamePattern.test(fullDisplay) || testNamePattern.test(testId.toString())
+  }
+
   return {
-    async runForFile(root, filepath, plannedFiles, vitestOptions, onAttempt) {
+    async runForFile(root, filepath, plannedFiles, vitestOptions, callbacks) {
       const files = plannedFiles.includes(filepath) ? plannedFiles : [filepath]
       if (
         activeBatch === null
@@ -197,36 +233,34 @@ export default function createXcodeRunCoordinator(
       }
       const batch = activeBatch
       const listener =
-        onAttempt === undefined
+        callbacks === undefined
           ? undefined
           : (event: RunEvent) => {
-              if (event._tag !== 'TestAttempted') {
-                return
-              }
               const fileFilters = batch.filtersByFile.get(filepath)
               if (fileFilters === undefined) {
                 return
               }
               const filterSet = new Set(fileFilters)
-              const topSuite = event.attempt.id.suite[0]
-              const bareName = event.attempt.id.name.replace(/\([^)]*\)$/, '')
-              const matchesFile =
-                topSuite !== undefined
-                  ? filterSet.has(topSuite)
-                  : filterSet.has(event.attempt.id.name) || filterSet.has(bareName)
-              if (!matchesFile) {
+              if (event._tag === 'TestsDiscovered' && callbacks.onDiscovered !== undefined) {
+                const matched = event.identifiers
+                  .map(parseIdentifier)
+                  .filter(
+                    (id): id is TestId =>
+                      id !== null
+                      && matchesFileAndPattern(id, filterSet, vitestOptions.testNamePattern),
+                  )
+                if (matched.length > 0) {
+                  callbacks.onDiscovered(matched)
+                }
                 return
               }
-              if (vitestOptions.testNamePattern !== null) {
-                const fullDisplay = [...event.attempt.id.suite, event.attempt.id.name].join(' ')
-                if (
-                  !vitestOptions.testNamePattern.test(fullDisplay)
-                  && !vitestOptions.testNamePattern.test(event.attempt.id.toString())
-                ) {
-                  return
-                }
+              if (
+                event._tag === 'TestAttempted'
+                && callbacks.onAttempt !== undefined
+                && matchesFileAndPattern(event.attempt.id, filterSet, vitestOptions.testNamePattern)
+              ) {
+                callbacks.onAttempt({ run: event.run, attempt: event.attempt })
               }
-              onAttempt({ run: event.run, attempt: event.attempt })
             }
       if (listener !== undefined) {
         batch.listeners.add(listener)

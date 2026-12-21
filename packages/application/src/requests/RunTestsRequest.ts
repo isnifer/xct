@@ -33,6 +33,8 @@ export default class RunTestsRequest extends Schema.Class<
     updateSnapshots: Schema.Boolean,
     /** Only the tests whose `Target/Suite/test()` contains one of these; none means every test. */
     filters: Schema.Array(Schema.String),
+    /** Enumerate tests before running even without filters or workers, to emit `TestsDiscovered`. */
+    enumerateTests: Schema.optionalKey(Schema.Boolean),
     /** Arguments for xcodebuild after the run's own. */
     xcodebuildArgs: Schema.Array(Schema.String),
   }).check(

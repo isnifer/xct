@@ -131,6 +131,7 @@ export default class RunTestsUseCase extends Context.Service<
             state instanceof RunReport
               ? Effect.die(`the test runner went on after it stopped: ${output._tag}`)
               : Match.valueTags(output, {
+                  TestsDiscovered: discovered => Effect.as(events.publishAll([discovered]), state),
                   TestAttempt: attempt => {
                     const { run, events: recorded } = state.recordAttempt(attempt)
                     const test = attempt.id.toString()
@@ -341,6 +342,9 @@ export default class RunTestsUseCase extends Context.Service<
                           scheme,
                           destinations: [own, ...workers.slice(0, needed - 1)],
                           filters,
+                          ...(request.enumerateTests === undefined
+                            ? {}
+                            : { enumerateTests: request.enumerateTests }),
                           passesWithNoTests,
                           updateSnapshots: request.updateSnapshots,
                           iteration,

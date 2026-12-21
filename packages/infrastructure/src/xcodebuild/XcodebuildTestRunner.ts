@@ -3,6 +3,7 @@ import TestRunner from '@xct/application/ports/TestRunner'
 import type RunnerRequest from '@xct/application/requests/RunnerRequest'
 import RunnerStopped from '@xct/application/responses/RunnerStopped'
 import TestsListed from '@xct/application/responses/TestsListed'
+import TestsDiscovered from '@xct/domain/events/TestsDiscovered'
 import type Destination from '@xct/domain/value-objects/Destination'
 import Issue from '@xct/domain/value-objects/Issue'
 import Snapshot from '@xct/domain/value-objects/Snapshot'
@@ -348,7 +349,10 @@ const XcodebuildTestRunner = Layer.effect(
             const timings = (yield* fileSystem.exists(timingsFile))
               ? yield* decodeTimings(yield* fileSystem.readFileString(timingsFile))
               : {}
-            const listsTests = request.filters.length > 0 || request.destinations.length > 1
+            const listsTests =
+              request.filters.length > 0
+              || request.destinations.length > 1
+              || request.enumerateTests === true
             const listing = listsTests ? yield* enumerateTests(request, artifacts, target) : null
             if (listing !== null && (listing.errors.length > 0 || listing.selected.length === 0)) {
               return Stream.make(
@@ -366,6 +370,7 @@ const XcodebuildTestRunner = Layer.effect(
             }
             const plan =
               listing === null
+              || (request.filters.length === 0 && request.destinations.length === 1)
                 ? [{ destination: own, only: [] }]
                 : splitIntoShards(listing.selected, request.destinations.length, timings).map(
                     (only, index) => ({
@@ -610,12 +615,24 @@ const XcodebuildTestRunner = Layer.effect(
               })
             })
 
-            return Stream.mergeAll(
-              workers.map(({ stream, exited }) =>
-                followTestAttempts(stream, exited, stopRequested),
+            const discovered =
+              listing === null
+                ? Stream.empty
+                : Stream.make(
+                    TestsDiscovered.make({ run: request.name, identifiers: listing.selected }),
+                  )
+
+            return discovered.pipe(
+              Stream.concat(
+                Stream.mergeAll(
+                  workers.map(({ stream, exited }) =>
+                    followTestAttempts(stream, exited, stopRequested),
+                  ),
+                  { concurrency: 'unbounded' },
+                ),
               ),
-              { concurrency: 'unbounded' },
-            ).pipe(Stream.concat(Stream.fromEffect(stopped)))
+              Stream.concat(Stream.fromEffect(stopped)),
+            )
           }),
         ).pipe(
           Stream.provideContext(services),

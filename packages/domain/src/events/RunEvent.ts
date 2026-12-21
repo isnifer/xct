@@ -7,11 +7,13 @@ import RunStarted from './RunStarted'
 import SimulatorCopyTaken from './SimulatorCopyTaken'
 import SimulatorReserved from './SimulatorReserved'
 import TestAttempted from './TestAttempted'
+import TestsDiscovered from './TestsDiscovered'
 
 const RunEvent = Schema.Union([
   RunsPlanned,
   RunStarted,
   RunBuilding,
+  TestsDiscovered,
   TestAttempted,
   LiveProgressLost,
   RunFinished,

@@ -1,4 +1,5 @@
 import type LiveProgressLost from '@xct/domain/events/LiveProgressLost'
+import type TestsDiscovered from '@xct/domain/events/TestsDiscovered'
 import type RunEnding from '@xct/domain/value-objects/RunEnding'
 import type TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import * as Context from 'effect/Context'
@@ -22,7 +23,10 @@ export default class TestRunner extends Context.Service<
     readonly run: (
       request: RunnerRequest,
       stop: Effect.Effect<Extract<RunEnding, 'cancelled' | 'interrupted'>>,
-    ) => Stream.Stream<TestAttempt | LiveProgressLost | RunnerStopped, ArtifactNotWritten>
+    ) => Stream.Stream<
+      TestsDiscovered | TestAttempt | LiveProgressLost | RunnerStopped,
+      ArtifactNotWritten
+    >
     readonly list: (
       request: RunnerRequest,
     ) => Effect.Effect<TestsListed | RunnerStopped, ArtifactNotWritten>

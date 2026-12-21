@@ -25,6 +25,8 @@ export default class RunnerRequest extends Schema.Class<
   destinations: Schema.NonEmptyArray(Destination),
   /** Only the tests whose `Target/Suite/test()` contains one of these; none means every test. */
   filters: Schema.Array(Schema.String),
+  /** Enumerate tests before running even without filters or workers, to emit `TestsDiscovered`. */
+  enumerateTests: Schema.optionalKey(Schema.Boolean),
   passesWithNoTests: Schema.Boolean,
   /** Snapshot tests rewrite the references they no longer match. */
   updateSnapshots: Schema.Boolean,

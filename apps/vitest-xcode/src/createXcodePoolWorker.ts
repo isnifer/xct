@@ -3,6 +3,8 @@ import { TestRunner } from 'vitest'
 import { createMethodsRPC } from 'vitest/node'
 import type { PoolOptions, PoolWorker, WorkerRequest } from 'vitest/node'
 import buildVitestFileTask from '#vitest-xcode/buildVitestFileTask'
+import createLiveFileSession from '#vitest-xcode/createLiveFileSession'
+import type { LiveFileSession } from '#vitest-xcode/createLiveFileSession'
 import type { XcodeRunCoordinator, XcodeRuntime } from '#vitest-xcode/createXcodeRunCoordinator'
 import resolveVitestRunOptions from '#vitest-xcode/resolveVitestRunOptions'
 
@@ -35,18 +37,56 @@ export default function createXcodePoolWorker(
         const filepath = spec.filepath
         rpc.onQueued(TestRunner.createFileTask(filepath, root, project.name, 'xcode'))
 
-        const reports = await coordinator.runForFile(root, filepath, plannedFiles, vitestOptions)
+        const session: { current: LiveFileSession | null } = { current: null }
+        let rpcQueue = Promise.resolve()
 
-        const { file, packs, events } = buildVitestFileTask({
-          filepath,
-          root,
-          projectName: project.name,
-          pool: 'xcode',
-          reports,
+        const reports = await coordinator.runForFile(root, filepath, plannedFiles, vitestOptions, {
+          onDiscovered(testIds) {
+            if (session.current !== null) {
+              return
+            }
+            const created = createLiveFileSession({
+              filepath,
+              root,
+              projectName: project.name,
+              pool: 'xcode',
+              testIds,
+            })
+            session.current = created
+            rpcQueue = rpcQueue.then(async () => {
+              await rpc.onCollected([created.file])
+              await rpc.onTaskUpdate([], created.startEvents)
+            })
+          },
+          onAttempt({ attempt }) {
+            const active = session.current
+            if (active === null) {
+              return
+            }
+            const update = active.recordAttempt(attempt)
+            if (update === null) {
+              return
+            }
+            rpcQueue = rpcQueue.then(() => rpc.onTaskUpdate(update.packs, update.events))
+          },
         })
 
-        await rpc.onCollected([file])
-        await rpc.onTaskUpdate(packs, events)
+        await rpcQueue
+
+        const finalized = session.current?.finish(reports) ?? null
+        if (finalized !== null) {
+          await rpc.onTaskUpdate(finalized.packs, finalized.events)
+        } else {
+          const { file, packs, events } = buildVitestFileTask({
+            filepath,
+            root,
+            projectName: project.name,
+            pool: 'xcode',
+            reports,
+          })
+          await rpc.onCollected([file])
+          await rpc.onTaskUpdate(packs, events)
+        }
       }
 
       emitter.emit('message', { __vitest_worker_response__: true, type: 'testfileFinished' })
