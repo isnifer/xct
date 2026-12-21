@@ -1,50 +1,60 @@
 import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import RunEvents from '@xct/application/services/RunEvents'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
-import nodeProcessLocks from '@xct/infrastructure/locks/nodeProcessLocks'
+import type ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
 import SimctlSimulatorPool from '@xct/infrastructure/simulators/SimctlSimulatorPool'
 import XcodebuildArtifacts from '@xct/infrastructure/xcodebuild/XcodebuildArtifacts'
 import XcodebuildSchemeCatalog from '@xct/infrastructure/xcodebuild/XcodebuildSchemeCatalog'
 import XcodebuildTestRunner from '@xct/infrastructure/xcodebuild/XcodebuildTestRunner'
 import * as Deferred from 'effect/Deferred'
 import * as Effect from 'effect/Effect'
+import type * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
+import type * as Path from 'effect/Path'
+import type { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import { createMethodsRPC } from 'vitest/node'
 import type { PoolOptions, PoolWorker, WorkerRequest } from 'vitest/node'
 import buildVitestFileTask from '#vitest-xcode/buildVitestFileTask'
 import parseSwiftTestFilters from '#vitest-xcode/parseSwiftTestFilters'
 import type XcodePluginOptions from '#vitest-xcode/XcodePluginOptions'
 
-const XCT_CACHES = `${homedir()}/Library/Caches/xct`
+export const XCT_CACHES = `${homedir()}/Library/Caches/xct`
 
-const xctLayer = RunTestsUseCase.layer.pipe(
-  Layer.provideMerge(RunEvents.layer),
-  Layer.provide(
-    Layer.mergeAll(
-      XctConfigFile,
-      XcodebuildSchemeCatalog,
-      SimctlSimulatorPool,
-      Layer.mergeAll(XcodebuildTestRunner, LastFailedTestsFile).pipe(
-        Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: XCT_CACHES })),
-      ),
-    ).pipe(
-      Layer.provideMerge(nodeProcessLocks(XCT_CACHES)),
-      Layer.provideMerge(NodeServices.layer),
+export type XcodeRuntime = {
+  readonly layer: Layer.Layer<
+    ProcessLocks | FileSystem.FileSystem | Path.Path | ChildProcessSpawner
+  >
+  readonly onStart?: () => void
+}
+
+function makeXctLayer(runtime: XcodeRuntime) {
+  return RunTestsUseCase.layer.pipe(
+    Layer.provideMerge(RunEvents.layer),
+    Layer.provide(
+      Layer.mergeAll(
+        XctConfigFile,
+        XcodebuildSchemeCatalog,
+        SimctlSimulatorPool,
+        Layer.mergeAll(XcodebuildTestRunner, LastFailedTestsFile).pipe(
+          Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: XCT_CACHES })),
+        ),
+      ).pipe(Layer.provideMerge(runtime.layer)),
     ),
-  ),
-)
+  )
+}
 
 export default function createXcodePoolWorker(
   options: PoolOptions,
   pluginOptions: XcodePluginOptions,
+  runtime: XcodeRuntime,
 ): PoolWorker {
   const emitter = new EventEmitter()
+  const xctLayer = makeXctLayer(runtime)
   let cancelCurrent: (() => void) | null = null
 
   async function executeFiles(
@@ -134,6 +144,7 @@ export default function createXcodePoolWorker(
       return data
     },
     start() {
+      runtime.onStart?.()
       return Promise.resolve()
     },
     stop() {

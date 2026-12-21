@@ -8,13 +8,18 @@
     "#vitest-xcode/*": "./src/*.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./src/index.ts",
+      "bun": "./dist/bun.js",
+      "default": "./dist/node.js"
+    }
   },
   "scripts": {
-    "build": "bun build src/index.ts --outdir dist --target node --format esm --external vitest --external effect --external @effect/platform-node",
+    "build": "bun build src/bun.ts --outdir dist --target bun --format esm --external vitest --external effect --external @effect/platform-bun && bun build src/node.ts --outdir dist --target node --format esm --external vitest --external effect --external @effect/platform-node",
     "lint:effect": "bun --bun effect-tsgo diagnostics --project tsconfig.json --format pretty"
   },
   "dependencies": {
+    "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.1",
     "@xct/application": "workspace:*",
     "@xct/domain": "workspace:*",
@@ -22,6 +27,7 @@
     "effect": "4.2.1"
   },
   "devDependencies": {
+    "@types/bun": "1.5.0",
     "@types/node": "26.6.12",
     "vitest": "5.1.2"
   },

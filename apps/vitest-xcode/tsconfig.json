@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "include": ["src/**/*.ts"],
   "compilerOptions": {
-    "types": ["node"],
+    "types": ["bun", "node"],
     "plugins": [
       {
         "name": "@effect/language-service",
@@ -10,7 +10,13 @@
           "missingConcurrencyOption": "error",
           "promiseAllInEffect": "error"
         },
-        "allowedUnstableApis": ["@effect/platform-node", "effect/Path", "effect/FileSystem"]
+        "allowedUnstableApis": [
+          "@effect/platform-bun",
+          "@effect/platform-node",
+          "effect/Path",
+          "effect/FileSystem",
+          "effect/process/ChildProcessSpawner"
+        ]
       }
     ]
   }

@@ -34,6 +34,7 @@
       "name": "@isnifer/vitest-xcode",
       "version": "0.0.0",
       "dependencies": {
+        "@effect/platform-bun": "4.2.1",
         "@effect/platform-node": "4.2.1",
         "@xct/application": "workspace:*",
         "@xct/domain": "workspace:*",
@@ -41,6 +42,7 @@
         "effect": "4.2.1",
       },
       "devDependencies": {
+        "@types/bun": "1.5.0",
         "@types/node": "26.6.12",
         "vitest": "5.1.2",
       },
