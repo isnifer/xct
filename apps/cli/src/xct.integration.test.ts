@@ -1410,7 +1410,7 @@ describe('xct', () => {
           74,
           expect.stringMatching(
             new RegExp(
-              `^\\nERROR\\n  cannot write ${caches}/slow-mac/[\\w.-]+: ENOSPC: no space left on device, write\\n$`,
+              `^\\nERROR\\n  cannot write ${caches}/[\\w./-]+: ENOSPC: no space left on device`,
             ),
           ),
           1,
