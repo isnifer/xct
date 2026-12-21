@@ -24,9 +24,15 @@ const shared = {
   repository: { type: 'git', url: 'git+https://github.com/isnifer/xct.git' },
 }
 
-const VITEST_XCODE_DECLARATIONS = `import type { PoolRunnerInitializer } from 'vitest/node'
+function buildVitestXcodeDeclarations(xctDeclarations: string): string {
+  const xctConfigType = xctDeclarations.split('\n\n/** ')[0] ?? 'type XctConfig = unknown'
+  return `import type { PoolRunnerInitializer } from 'vitest/node'
+
+export ${xctConfigType}
 
 export type XcodePluginOptions = {
+  /** Inline xct configuration; when omitted, xct reads the nearest \`xct.config.ts\`. */
+  readonly config?: XctConfig
   readonly runs?: ReadonlyArray<string>
   readonly devices?: ReadonlyArray<string>
   readonly physical?: boolean
@@ -41,6 +47,11 @@ export declare function xcode(options?: XcodePluginOptions): {
       readonly pool: PoolRunnerInitializer
       readonly include: Array<string>
       readonly isolate: boolean
+      readonly forceRerunTriggers: Array<string>
+      readonly watchTriggerPatterns: Array<{
+        readonly pattern: RegExp
+        readonly testsToRun: (file: string) => string
+      }>
     }
   }
 }
@@ -49,6 +60,7 @@ export declare function xcodePool(options?: XcodePluginOptions): PoolRunnerIniti
 
 export default xcode
 `
+}
 
 await rm(NPM, { recursive: true, force: true })
 for (const { cpu, release } of PLATFORMS) {
@@ -82,7 +94,8 @@ if (indexScript === undefined) {
   throw new Error('bun build gave no index script')
 }
 await Bun.write(`${NPM}/xct/index.js`, indexScript)
-await Bun.write(`${NPM}/xct/index.d.ts`, await printDeclarations())
+const xctDeclarations = await printDeclarations()
+await Bun.write(`${NPM}/xct/index.d.ts`, xctDeclarations)
 await Bun.write(
   `${NPM}/xct/package.json`,
   JSON.stringify(
@@ -126,7 +139,10 @@ if (vitestXcodeNodeScript === undefined) {
 await mkdir(`${NPM}/vitest-xcode/dist`, { recursive: true })
 await Bun.write(`${NPM}/vitest-xcode/dist/bun.js`, vitestXcodeBunScript)
 await Bun.write(`${NPM}/vitest-xcode/dist/node.js`, vitestXcodeNodeScript)
-await Bun.write(`${NPM}/vitest-xcode/dist/index.d.ts`, VITEST_XCODE_DECLARATIONS)
+await Bun.write(
+  `${NPM}/vitest-xcode/dist/index.d.ts`,
+  buildVitestXcodeDeclarations(xctDeclarations),
+)
 await cp(`${VITEST_XCODE_DIR}/README.md`, `${NPM}/vitest-xcode/README.md`)
 await cp(`${REPO_ROOT}/LICENSE`, `${NPM}/vitest-xcode/LICENSE`)
 await Bun.write(

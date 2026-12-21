@@ -46,7 +46,10 @@ Sample.add(1, 1) → 2
   `test-without-building` pass, then slice results back to each `.swift` file.
 - **Native Node.js and Bun builds.** Conditional exports ship a clean Node.js bundle (`@effect/platform-node`,
   PID-file locks) as `default` and a Bun bundle (`@effect/platform-bun`, kernel `flock`) under the `bun` condition.
-- **Same configuration as xct.** Devices, simulator settings, schemes and runs come from `xct.config.ts`.
+- **One config or `xct.config.ts`.** Pass devices, simulator settings, schemes and runs inline in `vitest.config.ts`,
+  or share an existing `xct.config.ts`.
+- **Watch mode.** Edits to `*Tests.swift` rerun that test file; edits to `Sources/**/*.swift`, `Package.swift`,
+  `project.pbxproj` or `xct.config.ts` rerun the suite.
 
 ## Install
 
@@ -58,8 +61,25 @@ npm install -D @isnifer/vitest-xcode vitest
 
 ## Quick start
 
-1. Add an `xct.config.ts` at the project root (see [xct configuration](../../docs/configuration.md)).
-2. Add `vitest.config.ts`:
+Configure `xcode` inline in `vitest.config.ts` (no separate `xct.config.ts` needed):
+
+```ts
+import { xcode } from '@isnifer/vitest-xcode'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  plugins: [
+    xcode({
+      config: {
+        macs: { mac: {} },
+        runs: [{ name: 'unit', devices: ['mac'] }],
+      },
+    }),
+  ],
+})
+```
+
+Or omit `config` to read the nearest `xct.config.ts` (see [xct configuration](../../docs/configuration.md)):
 
 ```ts
 import { xcode } from '@isnifer/vitest-xcode'
@@ -70,9 +90,10 @@ export default defineConfig({
 })
 ```
 
-3. Run Vitest on Node.js or Bun:
+Run Vitest on Node.js or Bun:
 
 ```sh
+npx vitest                            # watch mode
 npx vitest run                        # every Swift test file (Node.js)
 bun --bun vitest run                  # native Bun build
 npx vitest run SwiftTestingTests.swift # filter by Swift file
@@ -82,8 +103,9 @@ npx vitest run SwiftTestingTests.swift # filter by Swift file
 
 ```ts
 xcode({
-  runs: ['unit'],                 // xct.config.ts run names; default: all runs
-  devices: ['mac'],               // xct.config.ts device names; default: all Macs and simulators
+  config: { ... },                // inline xct config; default: read nearest xct.config.ts
+  runs: ['unit'],                 // run names; default: all runs
+  devices: ['mac'],               // device names; default: all Macs and simulators
   physical: false,                // include physical devices when devices is empty
   include: ['**/*Tests.swift'],   // Swift test file globs
   xcodebuildArgs: [],             // extra arguments passed to xcodebuild
@@ -96,7 +118,6 @@ If you invoke Vitest with `--config` from a different working directory, set `ro
 ## Known limits
 
 - Vitest's JS-only features (`vi`, `expect`, JS snapshots, V8/Istanbul coverage) do not apply to Swift tests.
-- Watch mode (`watchTriggerPatterns` for `.swift` sources) is not wired yet.
 - Vitest's custom pool API is experimental; peer dependency targets Vitest `^5.1.0`.
 
 ## License

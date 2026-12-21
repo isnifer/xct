@@ -25,7 +25,8 @@ description: Configure and run XCTest and Swift Testing suites inside Vitest usi
 
    - Always include `root: import.meta.dirname` when the config may be invoked with `--config` from another working directory (such as a monorepo root or workspace script).
    - Options accepted by `xcode(options)`:
-     - `runs`: `string[]` — run names from `xct.config.ts` (default: every run).
+     - `config`: inline `XctConfig` (`macs`, `simulators`, `physicalDevices`, `runs`) — when provided, no `xct.config.ts` file is required.
+     - `runs`: `string[]` — run names (default: every run).
      - `devices`: `string[]` — device names from `xct.config.ts` (default: Macs and simulators, excluding physical devices).
      - `physical`: `boolean` — include physical devices when `devices` is omitted. Only enable when the user asks.
      - `include`: `string[]` — Swift test file globs (default: `['**/*Tests.swift']`).
@@ -44,4 +45,5 @@ description: Configure and run XCTest and Swift Testing suites inside Vitest usi
 
 - **Single batched build:** all planned `.swift` files in a run share one `xcodebuild build-for-testing` and `test-without-building` pass; results are sliced back to each file by matching top-level `XCTestCase` classes, top-level `@Suite` types and top-level `@Test` functions parsed from each file.
 - **File naming:** only files matching `include` (`**/*Tests.swift` by default) are discovered. Files containing only `#if` branches inactive on the target platform report 0 tests and pass.
-- **Not supported:** `vi`, `expect`, JS snapshots, V8/Istanbul coverage and `.swift` watch mode triggers.
+- **Watch mode:** editing a `*Tests.swift` file reruns only that file via `watchTriggerPatterns`; editing `Sources/**/*.swift`, `Package.swift`, `project.pbxproj` or `xct.config.ts` reruns the suite via `forceRerunTriggers`.
+- **Not supported:** `vi`, `expect`, JS snapshots and V8/Istanbul coverage.

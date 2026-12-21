@@ -18,6 +18,7 @@ import * as Layer from 'effect/Layer'
 import type * as Path from 'effect/Path'
 import type { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import filterReportsForFile from '#vitest-xcode/filterReportsForFile'
+import inlineXctConfigSource from '#vitest-xcode/inlineXctConfigSource'
 import parseSwiftTestFilters from '#vitest-xcode/parseSwiftTestFilters'
 import type XcodePluginOptions from '#vitest-xcode/XcodePluginOptions'
 
@@ -48,12 +49,14 @@ export type XcodeRunCoordinator = {
   readonly cancel: () => void
 }
 
-function makeXctLayer(runtime: XcodeRuntime) {
+function makeXctLayer(pluginOptions: XcodePluginOptions, runtime: XcodeRuntime) {
+  const configSource =
+    pluginOptions.config !== undefined ? inlineXctConfigSource(pluginOptions.config) : XctConfigFile
   return RunTestsUseCase.layer.pipe(
     Layer.provideMerge(RunEvents.layer),
     Layer.provide(
       Layer.mergeAll(
-        XctConfigFile,
+        configSource,
         XcodebuildSchemeCatalog,
         SimctlSimulatorPool,
         Layer.mergeAll(XcodebuildTestRunner, LastFailedTestsFile).pipe(
@@ -72,7 +75,7 @@ export default function createXcodeRunCoordinator(
   pluginOptions: XcodePluginOptions,
   runtime: XcodeRuntime,
 ): XcodeRunCoordinator {
-  const xctLayer = makeXctLayer(runtime)
+  const xctLayer = makeXctLayer(pluginOptions, runtime)
   let activeBatch: ActiveBatch | null = null
 
   function startBatch(root: string, files: ReadonlyArray<string>): ActiveBatch {
