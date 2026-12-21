@@ -18,8 +18,8 @@
     "build": "bun build src/bun.ts --outdir dist --target bun --format esm --external vitest --external effect --external @effect/platform-bun && bun build src/node.ts --outdir dist --target node --format esm --external vitest --external effect --external @effect/platform-node",
     "demo:node": "vitest run --config ../../Fixtures/Sample/vitest.config.ts",
     "demo:bun": "bun --bun vitest run --config ../../Fixtures/Sample/vitest.config.ts",
-    "demo:failing:node": "SAMPLE_RUN=failing vitest run --config ../../Fixtures/Sample/vitest.config.ts",
-    "demo:failing:bun": "SAMPLE_RUN=failing bun --bun vitest run --config ../../Fixtures/Sample/vitest.config.ts",
+    "demo:failing:node": "SAMPLE_RUN=failing npm run demo:node --",
+    "demo:failing:bun": "SAMPLE_RUN=failing npm run demo:bun --",
     "test:integration": "bun run build && XCT_INTEGRATION=1 bun --bun vitest run src/xcode.integration.test.ts",
     "lint:effect": "bun --bun effect-tsgo diagnostics --project tsconfig.json --format pretty"
   },
