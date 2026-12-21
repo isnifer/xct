@@ -8,7 +8,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "bun --bun tsc --build",
-    "build": "bun run --cwd apps/cli build",
+    "build": "bun run --cwd apps/cli build && bun run --cwd apps/vitest-xcode build",
     "publish:npm": "bun run --cwd apps/cli pack:npm && bun apps/cli/src/npm/publishNpm.ts",
     "lint": "bun --bun oxlint",
     "format": "bun --bun oxfmt",
@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@effect/tsgo": "0.78.0",
+    "@isnifer/vitest-xcode": "workspace:*",
     "@isnifer/xct": "workspace:*",
     "@types/bun": "1.5.0",
     "oxfmt": "0.83.0",
