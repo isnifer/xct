@@ -57,7 +57,7 @@ Sample.add(1, 1) → 2
 A single binary for macOS on Apple silicon and Intel; Node is not needed. Checked with Xcode 27.3.
 
 ```sh
-mise use github:isnifer/xct@0.20.0   # mise, from the release binaries
+mise use github:isnifer/xct@0.20.1   # mise, from the release binaries
 npx @isnifer/xct                     # npm, or bunx @isnifer/xct
 ```
 
