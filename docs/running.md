@@ -26,6 +26,7 @@ xct init                          # ask which projects, schemes and devices to t
 xct sim iphone                    # the screen of a simulator device, a few times a second, in this terminal
 xct skill setup                   # teach the coding agents on this Mac to use xct; status, remove and show too
 xct -- -parallel-testing-enabled NO   # anything after -- goes to xcodebuild
+xct -- -derivedDataPath /tmp/dd   # build there instead of xct's own build folder; also from a run's xcodebuildArgs
 xct --help                        # every flag
 ```
 

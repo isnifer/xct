@@ -103,11 +103,13 @@ const XcodebuildTestRunner = Layer.effect(
       }
     })
 
-    /** The run's emptied folder of artifacts, a build folder no other run uses meanwhile, and the arguments that say what xcodebuild builds and tests on a destination. */
+    /** The run's emptied folder of artifacts, a build folder no other run uses meanwhile unless the arguments of the run name one, and the arguments that say what xcodebuild builds and tests on a destination. */
     const prepare = Effect.fn('XcodebuildTestRunner.prepare')(function* (request: RunnerRequest) {
       const project = `${artifactsRoot.directory}/${projectArtifactsFolder(request.root)}`
       const artifacts = `${project}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
-      const derivedData = yield* takeBuildFolder(project)
+      const buildFolder = request.xcodebuildArgs.includes('-derivedDataPath')
+        ? []
+        : ['-derivedDataPath', yield* takeBuildFolder(project)]
       yield* fileSystem.remove(artifacts, { recursive: true, force: true }).pipe(
         Effect.andThen(fileSystem.makeDirectory(artifacts, { recursive: true })),
         Effect.mapError(
@@ -128,8 +130,7 @@ const XcodebuildTestRunner = Layer.effect(
           request.scheme,
           '-destination',
           destination.argument,
-          '-derivedDataPath',
-          derivedData,
+          ...buildFolder,
           ...(request.coverage ? ['-enableCodeCoverage', 'YES'] : []),
           ...request.xcodebuildArgs,
         ],

@@ -388,6 +388,22 @@ describe('xct', () => {
   )
 
   it.effect.skipIf(isOff)(
+    'builds in the -derivedDataPath given after -- instead of its own build folder',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const derivedData = `${yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())}/DerivedData`
+
+        const { exitCode } = yield* xct('--run', 'sample', '--', '-derivedDataPath', derivedData)
+
+        expect([exitCode, yield* fileSystem.exists(`${derivedData}/Build/Products`)]).toStrictEqual(
+          [0, true],
+        )
+      }).pipe(Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
     'tests on each simulator at once, sums up their runs, and shuts down the simulators it booted',
     () =>
       Effect.gen(function* () {
