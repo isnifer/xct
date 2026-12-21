@@ -35,4 +35,25 @@ describe(trackProgress, () => {
       ' |ui · apple-tv| 2 tests done, 0 failed',
     ])
   })
+
+  it('tells nothing new when the counts did not change since the last line, as each argument of one parameterized test ends', () => {
+    const progress = trackProgress(Duration.seconds(15))
+    const lines = [
+      progress('ui · iphone', attempt('ThemeTests/walk(theme:)', 'passed'), 0),
+      progress('ui · iphone', attempt('ThemeTests/walk(theme:)', 'passed'), 15_000),
+      progress('ui · iphone', attempt('ThemeTests/walk(theme:)', 'passed'), 30_000),
+      progress('ui · iphone', attempt('ThemeTests/walk(theme:)', 'failed'), 45_000),
+      progress('ui · iphone', attempt('ThemeTests/walk(theme:)', 'failed'), 46_000),
+    ]
+
+    expect(
+      lines.map(line => (line === null ? null : stripVTControlCharacters(line))),
+    ).toStrictEqual([
+      null,
+      ' |ui · iphone| 1 test done, 0 failed',
+      null,
+      ' |ui · iphone| 1 test done, 1 failed',
+      null,
+    ])
+  })
 })
