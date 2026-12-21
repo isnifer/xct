@@ -20,11 +20,14 @@ export default function createXcodePoolWorker(
     const rpc = createMethodsRPC(project, { collect: message.type === 'collect' })
     const root = project.config.root
     const plannedFiles = project.vitest.state.getPaths().filter(file => file.endsWith('.swift'))
+    const { testFiles: allProjectFiles } = await project.globTestFiles()
     const vitestOptions = resolveVitestRunOptions({
       bail: project.vitest.config.bail,
       retry: project.config.retry,
       updateSnapshot: project.vitest.config.snapshotOptions.updateSnapshot,
       testNamePattern: project.vitest.config.testNamePattern,
+      coverage: project.vitest.config.coverage.enabled,
+      isFiltered: plannedFiles.length < allProjectFiles.length,
     })
 
     try {

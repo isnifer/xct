@@ -41,7 +41,8 @@ Sample.add(1, 1) → 2
 ## Why
 
 - **Native Vitest ecosystem.** Every Vitest reporter (default, verbose, JSON, JUnit, GitHub Actions), `--ui` and editor
-  test runner works on your Swift suites.
+  test runner works on your Swift suites. Exported Xcode failure attachments (screenshots, crash logs, text) show up as
+  Vitest test annotations, and `xccov` line coverage thresholds fail the suite when below `coverage.lines`.
 - **One build per run.** Parallel Vitest workers coordinate through a single `xcodebuild build-for-testing` and
   `test-without-building` pass, then slice results back to each `.swift` file.
 - **Native Node.js and Bun builds.** Conditional exports ship a clean Node.js bundle (`@effect/platform-node`,

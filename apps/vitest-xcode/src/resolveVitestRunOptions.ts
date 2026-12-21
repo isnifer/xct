@@ -3,6 +3,8 @@ type VitestRunConfigInput = {
   readonly retry?: number | { readonly count?: number | undefined } | undefined
   readonly updateSnapshot?: 'all' | 'new' | 'none' | undefined
   readonly testNamePattern?: RegExp | undefined
+  readonly coverage?: boolean | undefined
+  readonly isFiltered?: boolean | undefined
 }
 
 export type ResolvedVitestRunOptions = {
@@ -10,6 +12,8 @@ export type ResolvedVitestRunOptions = {
   readonly retry: number | null
   readonly updateSnapshots: boolean
   readonly testNamePattern: RegExp | null
+  readonly coverage: boolean
+  readonly isFiltered: boolean
 }
 
 const REGEX_META = /[\\^$.*+?()[\]{}|]/
@@ -28,7 +32,9 @@ export default function resolveVitestRunOptions(
   const retry = retryCount !== undefined && retryCount > 0 ? Math.trunc(retryCount) : null
   const updateSnapshots = input.updateSnapshot === 'all'
   const testNamePattern = input.testNamePattern ?? null
-  return { bail, retry, updateSnapshots, testNamePattern }
+  const coverage = input.coverage === true
+  const isFiltered = input.isFiltered === true || testNamePattern !== null
+  return { bail, retry, updateSnapshots, testNamePattern, coverage, isFiltered }
 }
 
 /**

@@ -43,7 +43,8 @@ export default function filterReportsForFile(
       test => matchesFileFilters(test, filterSet) && matchesTestName(test, testNamePattern),
     )
     const errors = includeRunErrors ? report.errors : []
-    if (tests.length === 0 && errors.length === 0) {
+    const coverage = includeRunErrors ? report.coverage : null
+    if (tests.length === 0 && errors.length === 0 && coverage?.isBelowThreshold !== true) {
       continue
     }
 
@@ -59,7 +60,7 @@ export default function filterReportsForFile(
         tests,
         errors,
         snapshots: report.snapshots,
-        coverage: report.coverage,
+        coverage,
         passesWithNoTests: true,
         retries: report.retries,
         log: report.log,

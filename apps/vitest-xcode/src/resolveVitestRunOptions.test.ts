@@ -12,12 +12,15 @@ describe(resolveVitestRunOptions, () => {
         retry: 3,
         updateSnapshot: 'all',
         testNamePattern: pattern,
+        coverage: true,
       }),
     ).toStrictEqual({
       bail: 2,
       retry: 3,
       updateSnapshots: true,
       testNamePattern: pattern,
+      coverage: true,
+      isFiltered: true,
     })
   })
 
@@ -27,6 +30,8 @@ describe(resolveVitestRunOptions, () => {
       retry: null,
       updateSnapshots: false,
       testNamePattern: null,
+      coverage: false,
+      isFiltered: false,
     })
     expect(resolveVitestRunOptions({ retry: { count: 2 } }).retry).toBe(2)
   })

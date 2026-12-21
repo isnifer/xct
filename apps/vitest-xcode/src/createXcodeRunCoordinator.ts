@@ -5,6 +5,7 @@ import RunEvents from '@xct/application/services/RunEvents'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import type RunReport from '@xct/domain/entities/RunReport'
 import type RunEvent from '@xct/domain/events/RunEvent'
+import type TestAttempt from '@xct/domain/value-objects/TestAttempt'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
 import type ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
@@ -35,6 +36,11 @@ export type XcodeRuntime = {
   readonly onStart?: () => void
 }
 
+export type FileRunEvent = {
+  readonly run: string
+  readonly attempt: TestAttempt
+}
+
 type ActiveBatch = {
   readonly root: string
   readonly filtersByFile: ReadonlyMap<string, ReadonlyArray<string>>
@@ -51,7 +57,7 @@ export type XcodeRunCoordinator = {
     filepath: string,
     plannedFiles: ReadonlyArray<string>,
     vitestOptions: ResolvedVitestRunOptions,
-    onEvent?: (event: RunEvent) => void,
+    onAttempt?: (event: FileRunEvent) => void,
   ) => Promise<ReadonlyArray<RunReport>>
   readonly cancel: () => void
 }
@@ -76,8 +82,8 @@ function makeXctLayer(pluginOptions: XcodePluginOptions, runtime: XcodeRuntime) 
 
 /**
  * Coordinates parallel Vitest workers so all planned Swift files in a test run share a single `RunTestsUseCase`
- * execution (one `build-for-testing` and one `test-without-building`), streams live `RunEvent`s, and slices the
- * final results per file.
+ * execution (one `build-for-testing` and one `test-without-building`), streams live `TestAttempted` events per file,
+ * and slices the final results per file.
  */
 export default function createXcodeRunCoordinator(
   pluginOptions: XcodePluginOptions,
@@ -118,7 +124,9 @@ export default function createXcodeRunCoordinator(
       if (allFilters.length === 0) {
         return []
       }
-      const narrowedFilters = narrowFiltersByTestName(allFilters, vitestOptions.testNamePattern)
+      const narrowedFilters = vitestOptions.isFiltered
+        ? narrowFiltersByTestName(allFilters, vitestOptions.testNamePattern)
+        : []
       return Effect.runPromise(
         Effect.scoped(
           Effect.gen(function* () {
@@ -147,7 +155,7 @@ export default function createXcodeRunCoordinator(
                   retry: vitestOptions.retry,
                   repeat: null,
                   iterations: null,
-                  coverage: false,
+                  coverage: vitestOptions.coverage,
                   lastFailed: false,
                   passWithNoTests: true,
                   updateSnapshots: vitestOptions.updateSnapshots,
@@ -178,7 +186,7 @@ export default function createXcodeRunCoordinator(
   }
 
   return {
-    async runForFile(root, filepath, plannedFiles, vitestOptions, onEvent) {
+    async runForFile(root, filepath, plannedFiles, vitestOptions, onAttempt) {
       const files = plannedFiles.includes(filepath) ? plannedFiles : [filepath]
       if (
         activeBatch === null
@@ -188,8 +196,40 @@ export default function createXcodeRunCoordinator(
         activeBatch = startBatch(root, files, vitestOptions)
       }
       const batch = activeBatch
-      if (onEvent !== undefined) {
-        batch.listeners.add(onEvent)
+      const listener =
+        onAttempt === undefined
+          ? undefined
+          : (event: RunEvent) => {
+              if (event._tag !== 'TestAttempted') {
+                return
+              }
+              const fileFilters = batch.filtersByFile.get(filepath)
+              if (fileFilters === undefined) {
+                return
+              }
+              const filterSet = new Set(fileFilters)
+              const topSuite = event.attempt.id.suite[0]
+              const bareName = event.attempt.id.name.replace(/\([^)]*\)$/, '')
+              const matchesFile =
+                topSuite !== undefined
+                  ? filterSet.has(topSuite)
+                  : filterSet.has(event.attempt.id.name) || filterSet.has(bareName)
+              if (!matchesFile) {
+                return
+              }
+              if (vitestOptions.testNamePattern !== null) {
+                const fullDisplay = [...event.attempt.id.suite, event.attempt.id.name].join(' ')
+                if (
+                  !vitestOptions.testNamePattern.test(fullDisplay)
+                  && !vitestOptions.testNamePattern.test(event.attempt.id.toString())
+                ) {
+                  return
+                }
+              }
+              onAttempt({ run: event.run, attempt: event.attempt })
+            }
+      if (listener !== undefined) {
+        batch.listeners.add(listener)
       }
       try {
         const reports = await batch.promise
@@ -205,8 +245,8 @@ export default function createXcodeRunCoordinator(
           vitestOptions.testNamePattern,
         )
       } finally {
-        if (onEvent !== undefined) {
-          batch.listeners.delete(onEvent)
+        if (listener !== undefined) {
+          batch.listeners.delete(listener)
         }
       }
     },

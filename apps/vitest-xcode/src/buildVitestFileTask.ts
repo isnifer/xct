@@ -227,6 +227,14 @@ export default function buildVitestFileTask({
       fileErrors.push(toTestError(issue, root, report.scheme))
     }
 
+    if (report.coverage?.isBelowThreshold === true) {
+      const { all, threshold } = report.coverage
+      fileErrors.push({
+        name: 'XcodeCoverageThresholdError',
+        message: `Line coverage ${all.percent.toFixed(2)}% is below threshold ${threshold?.lines ?? 0}% (${all.coveredLines}/${all.executableLines} lines)`,
+      })
+    }
+
     for (const test of report.tests) {
       let parent: RunnerTestSuite = container
       for (const segment of test.id.suite) {

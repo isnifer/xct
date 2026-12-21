@@ -39,7 +39,8 @@ description: Configure and run XCTest and Swift Testing suites inside Vitest usi
 - Bun (uses `dist/bun.js` via the `bun` export condition with `@effect/platform-bun` and kernel `flock`):
   `bun --bun vitest run`.
 - Filter to specific Swift files by passing filename substrings: `npx vitest run SwiftTestingTests.swift`.
-- Standard Vitest CLI flags are forwarded to xct: `-t <pattern>` (test name filter), `--bail <n>`, `--retry <n>`, `-u` (`updateSnapshots` for `swift-snapshot-testing`), and reporters (`--reporter=json`, `--reporter=junit`, `--reporter=verbose`).
+- Standard Vitest CLI flags are forwarded to xct: `-t <pattern>` (test name filter), `--bail <n>`, `--retry <n>`, `-u` (`updateSnapshots` for `swift-snapshot-testing`), `--coverage` (measures `xccov` line coverage and fails when below `coverage.lines`), and reporters (`--reporter=json`, `--reporter=junit`, `--reporter=verbose`).
+- Exported Xcode failure attachments (`XCTAttachment`, screenshots, crash logs) are attached to Vitest `test.annotations`.
 
 ## Architecture and limits
 

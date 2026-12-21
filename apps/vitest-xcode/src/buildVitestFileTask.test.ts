@@ -1,7 +1,9 @@
 import RunReport from '@xct/domain/entities/RunReport'
 import TestResult from '@xct/domain/entities/TestResult'
 import Issue from '@xct/domain/value-objects/Issue'
+import LineCoverage from '@xct/domain/value-objects/LineCoverage'
 import SourceLocation from '@xct/domain/value-objects/SourceLocation'
+import TargetCoverage from '@xct/domain/value-objects/TargetCoverage'
 import TestId from '@xct/domain/value-objects/TestId'
 import * as Duration from 'effect/Duration'
 import { describe, expect, it } from 'vitest'
@@ -214,5 +216,42 @@ describe(buildVitestFileTask, () => {
       },
     ])
     expect(events.filter(([, kind]) => kind === 'test-annotation')).toHaveLength(2)
+  })
+
+  it('fails the file task when xccov line coverage is below threshold', () => {
+    const report = RunReport.make({
+      name: 'undercovered',
+      scheme: 'Sample',
+      destination: 'mac',
+      slowTestThreshold: Duration.seconds(1),
+      ending: 'tested',
+      buildDuration: Duration.millis(100),
+      testDuration: Duration.millis(10),
+      tests: [],
+      errors: [],
+      snapshots: [],
+      coverage: LineCoverage.make({
+        targets: [
+          TargetCoverage.make({ name: 'SampleTests', coveredLines: 5, executableLines: 10 }),
+        ],
+        threshold: { lines: 90, checked: true },
+      }),
+      passesWithNoTests: true,
+      retries: 0,
+      log: '/tmp/test.log',
+      iteration: null,
+    })
+
+    const { file } = buildVitestFileTask({
+      filepath: '/repo/Tests/SampleTests/ArithmeticTests.swift',
+      root: '/repo',
+      projectName: undefined,
+      pool: 'xcode',
+      reports: [report],
+    })
+
+    expect(file.result?.state).toBe('fail')
+    expect(file.result?.errors?.[0]?.name).toBe('XcodeCoverageThresholdError')
+    expect(file.result?.errors?.[0]?.message).toContain('50.00% is below threshold 90%')
   })
 })
