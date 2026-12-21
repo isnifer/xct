@@ -9,10 +9,10 @@ const O_RDWR = 2
 const LOCK_EXCLUSIVE_AT_ONCE = 6
 
 /**
- * Advisory file locks this process holds until it exits, so two xct processes on one Mac never share a simulator or a
- * build folder: the second takes a copy of its own. The system drops the locks of a process that crashed. A simulator
- * xct tests on is also marked taken until xct shuts it down: one that is booted while marked and unlocked was left by an
- * xct that was killed.
+ * Advisory file locks this process holds until it exits, so two xct processes on one Mac never share a simulator, a
+ * build folder or a run's folder of logs: the second takes a copy of its own. The system drops the locks of a process
+ * that crashed. A simulator xct tests on is also marked taken until xct shuts it down: one that is booted while marked
+ * and unlocked was left by an xct that was killed.
  */
 export default class ProcessLocks extends Context.Service<
   ProcessLocks,

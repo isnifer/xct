@@ -120,10 +120,24 @@ const XcodebuildTestRunner = Layer.effect(
       }
     })
 
-    /** The run's emptied folder of artifacts, a build folder no other run uses meanwhile unless the arguments of the run name one, and the arguments that say what xcodebuild builds and tests on a destination. */
+    /** The run's folder of artifacts, or a copy of it while another xct process keeps its own run there. */
+    const takeArtifactsFolder = Effect.fn('XcodebuildTestRunner.takeArtifactsFolder')(function* (
+      folder: string,
+    ) {
+      for (let copy = 1; ; copy += 1) {
+        const taken = copy === 1 ? folder : `${folder}-copy-${copy}`
+        if (yield* locks.acquire(`artifacts ${taken}`)) {
+          return taken
+        }
+      }
+    })
+
+    /** The run's emptied folder of artifacts no other xct process uses meanwhile, a build folder no other run uses meanwhile unless the arguments of the run name one, and the arguments that say what xcodebuild builds and tests on a destination. */
     const prepare = Effect.fn('XcodebuildTestRunner.prepare')(function* (request: RunnerRequest) {
       const project = `${artifactsRoot.directory}/${projectArtifactsFolder(request.root)}`
-      const artifacts = `${project}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`
+      const artifacts = yield* takeArtifactsFolder(
+        `${project}/${request.folder}${request.iteration === null ? '' : `-iteration-${request.iteration}`}`,
+      )
       const buildFolder = request.xcodebuildArgs.includes('-derivedDataPath')
         ? []
         : ['-derivedDataPath', yield* takeBuildFolder(project)]

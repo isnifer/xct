@@ -96,7 +96,8 @@ what it names; 130 interrupted. With several runs or devices the worst status wi
   it below that percent.
 - Speed: devices test at once. A long UI or snapshot run gets `workers: N` (2 to 4 on a laptop): N copies of the
   simulator split its suites by the last run's durations, so the first run with workers balances by count only.
-- Several agents may run xct at the same time: a second xct takes copies of busy simulators and its own build folder.
+- Several agents may run xct at the same time: a second xct takes copies of busy simulators, its own build folder and
+  its own folder of logs, `<run>-<device>-copy-2`.
   A copy has only the settings of the configuration: put every setting the tests need there, never change one by hand.
   Never stop another agent's xct or its simulators.
 - For a machine-readable result use `--reporter json`: once all runs are done it writes vitest's JSON report to

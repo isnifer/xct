@@ -14,6 +14,7 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import * as Schedule from 'effect/Schedule'
 import * as Stream from 'effect/Stream'
 import * as TestClock from 'effect/testing/TestClock'
+import { onTestFailed } from 'vitest'
 
 const SAMPLE = `${import.meta.dirname}/../../../Fixtures/Sample`
 const APP = `${import.meta.dirname}/../../../Fixtures/App`
@@ -47,6 +48,11 @@ const xctWith = (
       ],
       { concurrency: 'unbounded' },
     )
+    onTestFailed(() => {
+      console.error(
+        `xct ${args.join(' ')} in ${directory} exited with ${exitCode}\n--- stdout\n${stdout}\n--- stderr\n${stderr}`,
+      )
+    })
     return {
       stdout: stripVTControlCharacters(stdout),
       stderr: stripVTControlCharacters(stderr),
@@ -198,6 +204,43 @@ describe('xct', () => {
           ],
         ])
       }),
+    BUILD_AND_TEST_TIMEOUT,
+  )
+
+  it.effect.skipIf(isOff)(
+    'lists the failed tests of an xct that tests a run while another xct starts the same run of the project, and both exit with 1',
+    () =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const project = yield* copySample
+        const testing = `test-without-building.*${XCT_CACHES}/${projectArtifactsFolder(project)}/DerivedData `
+
+        const first = yield* Effect.forkScoped(xctIn(project, '--run', 'failing'))
+        yield* spawner.exitCode(ChildProcess.make('pgrep', ['-f', testing])).pipe(
+          Effect.repeat({
+            until: code => code === 0,
+            schedule: Schedule.spaced('200 millis'),
+            times: 600,
+          }),
+          TestClock.withLive,
+        )
+        const second = yield* xctIn(project, '--run', 'failing')
+
+        expect(
+          [yield* Fiber.join(first), second].map(({ stdout, exitCode }) => [
+            exitCode,
+            stdout.split('\n').filter(line => line.startsWith('FAIL')),
+          ]),
+        ).toStrictEqual(
+          Array.from({ length: 2 }, () => [
+            1,
+            [
+              'FAIL SampleTests/ArithmeticTests/testFailsOnPurpose()',
+              'FAIL SampleTests/Addition/failsOnPurpose()',
+            ],
+          ]),
+        )
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
 
