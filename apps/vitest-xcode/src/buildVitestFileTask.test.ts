@@ -155,4 +155,64 @@ describe(buildVitestFileTask, () => {
     expect(file.result?.state).toBe('fail')
     expect(file.result?.errors?.[0]?.message).toBe('cannot find x in scope')
   })
+
+  it('attaches exported Xcode test attachments as Vitest annotations', () => {
+    const report = RunReport.make({
+      name: 'failing',
+      scheme: 'Sample',
+      destination: 'mac',
+      slowTestThreshold: Duration.seconds(1),
+      ending: 'tested',
+      buildDuration: Duration.millis(100),
+      testDuration: Duration.millis(10),
+      tests: [
+        TestResult.make({
+          id: TestId.fromIdentifier('SampleTests', 'ArithmeticTests/testFailsOnPurpose()'),
+          status: 'failed',
+          duration: Duration.millis(10),
+          issues: [Issue.make({ message: 'boom', location: null })],
+          failedAttempts: 0,
+          attachments: ['/tmp/attachments/screenshot.png', '/tmp/attachments/two-and-two.txt'],
+        }),
+      ],
+      errors: [],
+      snapshots: [],
+      coverage: null,
+      passesWithNoTests: true,
+      retries: 0,
+      log: '/tmp/test.log',
+      iteration: null,
+    })
+
+    const { file, events } = buildVitestFileTask({
+      filepath: '/repo/Tests/SampleTests/ArithmeticTests.swift',
+      root: '/repo',
+      projectName: undefined,
+      pool: 'xcode',
+      reports: [report],
+    })
+
+    const suite = file.tasks[0]
+    if (suite?.type !== 'suite') {
+      throw new Error('expected suite')
+    }
+    const test = suite.tasks[0]
+    if (test?.type !== 'test') {
+      throw new Error('expected test')
+    }
+
+    expect(test.annotations).toStrictEqual([
+      {
+        type: 'attachment',
+        message: 'screenshot.png',
+        attachment: { path: '/tmp/attachments/screenshot.png', contentType: 'image/png' },
+      },
+      {
+        type: 'attachment',
+        message: 'two-and-two.txt',
+        attachment: { path: '/tmp/attachments/two-and-two.txt', contentType: 'text/plain' },
+      },
+    ])
+    expect(events.filter(([, kind]) => kind === 'test-annotation')).toHaveLength(2)
+  })
 })

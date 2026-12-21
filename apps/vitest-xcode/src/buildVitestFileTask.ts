@@ -1,4 +1,4 @@
-import { resolve } from 'node:path'
+import { basename, extname, resolve } from 'node:path'
 import type RunReport from '@xct/domain/entities/RunReport'
 import type TestResult from '@xct/domain/entities/TestResult'
 import type Issue from '@xct/domain/value-objects/Issue'
@@ -11,6 +11,7 @@ import type {
   RunnerTestFile,
   RunnerTestSuite,
   TaskState,
+  TestAnnotation,
   TestError,
 } from 'vitest'
 
@@ -26,6 +27,32 @@ export type BuiltVitestFileTask = {
   readonly file: RunnerTestFile
   readonly packs: Array<RunnerTaskResultPack>
   readonly events: Array<RunnerTaskEventPack>
+}
+
+const CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.heic': 'image/heic',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.json': 'application/json',
+  '.txt': 'text/plain',
+  '.log': 'text/plain',
+  '.ips': 'text/plain',
+  '.crash': 'text/plain',
+}
+
+function toAttachmentAnnotation(filePath: string): TestAnnotation {
+  const extension = extname(filePath).toLowerCase()
+  return {
+    type: 'attachment',
+    message: basename(filePath),
+    attachment: {
+      path: filePath,
+      contentType: CONTENT_TYPES[extension] ?? 'application/octet-stream',
+    },
+  }
 }
 
 function toTestError(issue: Issue, root: string, method: string): TestError {
@@ -99,7 +126,7 @@ function addTest(
     file,
     meta: {},
     timeout: 0,
-    annotations: [],
+    annotations: test.attachments.map(toAttachmentAnnotation),
     artifacts: [],
     benchmarks: [],
     context: Object.create(null),
@@ -164,7 +191,15 @@ function collectEvents(
       collectEvents(task, packs, events)
     } else {
       packs.push([task.id, task.result, task.meta])
-      events.push([task.id, 'test-prepare', undefined], [task.id, 'test-finished', undefined])
+      events.push(
+        [task.id, 'test-prepare', undefined],
+        ...task.annotations.map((annotation): RunnerTaskEventPack => [
+          task.id,
+          'test-annotation',
+          { annotation },
+        ]),
+        [task.id, 'test-finished', undefined],
+      )
     }
   }
   events.push([suite.id, 'suite-finished', undefined])
