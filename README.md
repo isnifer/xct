@@ -109,9 +109,10 @@ xct skill setup              # teach Claude Code, Codex, OpenCode and Pi on this
 
 ```sh
 bun install
-bun run test               # unit tests
-bun run test:integration   # the built xct on the fixtures in Fixtures/, with Xcode
+bun run test                               # unit tests
+bun run test:integration                   # the built xct and vitest-xcode on Fixtures/, with Xcode
 bun run typecheck && bun run lint && bun run format:check
+bun run release <patch|minor|major|X.Y.Z>  # bump, check, tag, GitHub release and publish to npm (--dry-run to preview)
 ```
 
 `bun run release <patch|minor|major|X.Y.Z>` releases `@isnifer/xct` and `@isnifer/vitest-xcode` in lockstep (pass
