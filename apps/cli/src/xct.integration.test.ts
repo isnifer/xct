@@ -1753,4 +1753,50 @@ export default defineConfig({
       }).pipe(Effect.provide(BunServices.layer)),
     BUILD_AND_TEST_TIMEOUT,
   )
+
+  it.effect.skipIf(isOff)(
+    'leaves no xct-* entry in TMPDIR after a passing run, a failing run and an interrupted run',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const tempDir = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped())
+        const env = { ...process.env, TMPDIR: tempDir }
+        const binary = `${import.meta.dirname}/../dist/xct`
+
+        const passed = yield* spawner.exitCode(
+          ChildProcess.make(binary, ['--run', 'sample'], { cwd: SAMPLE, env }),
+        )
+        const failed = yield* spawner.exitCode(
+          ChildProcess.make(binary, ['--run', 'failing'], { cwd: SAMPLE, env }),
+        )
+
+        const running = yield* spawner.spawn(
+          ChildProcess.make(binary, ['--run', 'slow', '--reporter', 'verbose'], {
+            cwd: SAMPLE,
+            env,
+          }),
+        )
+        const firstTest = yield* Deferred.make<void>()
+        const stdout = yield* running.stdout.pipe(
+          Stream.decodeText,
+          Stream.tap(text =>
+            text.includes(' ✓ ') ? Deferred.succeed(firstTest, undefined) : Effect.void,
+          ),
+          Stream.mkString,
+          Effect.forkChild,
+        )
+        yield* Deferred.await(firstTest)
+        process.kill(-Number(running.pid), 'SIGINT')
+        const interrupted = yield* running.exitCode
+        yield* Fiber.join(stdout)
+
+        const leftovers = (yield* fileSystem.readDirectory(tempDir)).filter(entry =>
+          entry.startsWith('xct-'),
+        )
+
+        expect([passed, failed, interrupted, leftovers]).toStrictEqual([0, 1, 130, []])
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    BUILD_AND_TEST_TIMEOUT,
+  )
 })
