@@ -10,6 +10,7 @@
     "typecheck": "bun --bun tsc --build",
     "build": "bun run --cwd apps/cli build && bun run --cwd apps/vitest-xcode build",
     "publish:npm": "bun run --cwd apps/cli pack:npm && bun apps/cli/src/npm/publishNpm.ts",
+    "release": "bun scripts/release.ts",
     "lint": "bun --bun oxlint",
     "format": "bun --bun oxfmt",
     "format:check": "bun --bun oxfmt --check",

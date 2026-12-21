@@ -114,12 +114,13 @@ bun run test:integration   # the built xct on the fixtures in Fixtures/, with Xc
 bun run typecheck && bun run lint && bun run format:check
 ```
 
-A release is a version in `apps/cli/package.json` (kept in sync with `apps/vitest-xcode/package.json`) and a GitHub
-release of its tag: publishing the release runs the workflow that attaches the binaries to it. `bun run publish:npm`
-publishes to npm by hand, with `latest` for a release and `next` for a pre-release, and passes its arguments to
-`bun publish`, `--dry-run` included. `@isnifer/xct` is the `xct` launcher and `defineConfig` with the types of the
-configuration printed out in full; `@isnifer/xct-darwin-arm64` and `@isnifer/xct-darwin-x64` hold the binary for their
-CPU; `@isnifer/vitest-xcode` is the Vitest plugin and custom pool with separate Node.js and Bun builds.
+`bun run release <patch|minor|major|X.Y.Z>` releases `@isnifer/xct` and `@isnifer/vitest-xcode` in lockstep (pass
+`--dry-run` to preview): it bumps both `package.json` files and `README.md`, updates `bun.lock`, runs all checks and
+integration tests, commits and tags `v<version>`, pushes to GitHub, creates the GitHub release (whose workflow builds
+and attaches the macOS binaries), and runs `bun run publish:npm` (`latest` for a release, `next` for a pre-release).
+`@isnifer/xct` is the `xct` launcher and `defineConfig` with the types of the configuration printed out in full;
+`@isnifer/xct-darwin-arm64` and `@isnifer/xct-darwin-x64` hold the binary for their CPU; `@isnifer/vitest-xcode` is
+the Vitest plugin and custom pool with separate Node.js and Bun builds.
 
 ## License
 
