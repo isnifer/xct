@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Schema from 'effect/Schema'
-import ProcessLocks from '#infrastructure/locks/ProcessLocks'
+import bunProcessLocks from '#infrastructure/locks/bunProcessLocks'
 import SimulatorCatalog from '#infrastructure/simulators/SimulatorCatalog'
 import SimctlSimulatorPool from './SimctlSimulatorPool'
 
@@ -109,7 +109,7 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
           }
         }).pipe(
           Effect.scoped,
-          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(ProcessLocks.layer(caches)))),
+          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(bunProcessLocks(caches)))),
         )
         const [udid] = udids
         const after = yield* deviceOf(udid ?? '')
@@ -172,7 +172,7 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
           )
         }).pipe(
           Effect.scoped,
-          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(ProcessLocks.layer(caches)))),
+          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(bunProcessLocks(caches)))),
         )
 
         expect([
@@ -220,7 +220,7 @@ layer(BunServices.layer, { excludeTestServices: true })('SimctlSimulatorPool on 
           )
         }).pipe(
           Effect.scoped,
-          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(ProcessLocks.layer(caches)))),
+          Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(bunProcessLocks(caches)))),
         )
 
         expect(reduceMotion).toBe('1')

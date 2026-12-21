@@ -24,7 +24,7 @@ import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import DevicectlPairedDevices from '@xct/infrastructure/devices/DevicectlPairedDevices'
 import explainPlatformError from '@xct/infrastructure/explainPlatformError'
 import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
-import ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
+import bunProcessLocks from '@xct/infrastructure/locks/bunProcessLocks'
 import captureCommand from '@xct/infrastructure/process/captureCommand'
 import SimctlSimulatorPool from '@xct/infrastructure/simulators/SimctlSimulatorPool'
 import SimctlSimulatorScreens from '@xct/infrastructure/simulators/SimctlSimulatorScreens'
@@ -929,10 +929,7 @@ Command.runWith(xct, { version: packageJson.version })(
       Layer.mergeAll(XcodebuildTestRunner, LastFailedTestsFile).pipe(
         Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: XCT_CACHES })),
       ),
-    ).pipe(
-      Layer.provideMerge(ProcessLocks.layer(XCT_CACHES)),
-      Layer.provideMerge(BunServices.layer),
-    ),
+    ).pipe(Layer.provideMerge(bunProcessLocks(XCT_CACHES)), Layer.provideMerge(BunServices.layer)),
   ),
   Runtime.makeRunMain(({ fiber, teardown }) => {
     let signals = 0

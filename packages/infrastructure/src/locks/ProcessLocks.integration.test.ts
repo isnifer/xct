@@ -5,6 +5,7 @@ import * as FileSystem from 'effect/FileSystem'
 import * as ChildProcess from 'effect/process/ChildProcess'
 import { ChildProcessSpawner } from 'effect/process/ChildProcessSpawner'
 import * as Stream from 'effect/Stream'
+import bunProcessLocks from './bunProcessLocks'
 import ProcessLocks from './ProcessLocks'
 
 const isOff = Bun.env.XCT_INTEGRATION === undefined
@@ -13,7 +14,7 @@ const inTemporaryDirectory = <A, E, R>(use: (directory: string) => Effect.Effect
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
     const directory = yield* fileSystem.makeTempDirectoryScoped()
-    return yield* use(directory).pipe(Effect.provide(ProcessLocks.layer(directory)))
+    return yield* use(directory).pipe(Effect.provide(bunProcessLocks(directory)))
   })
 
 layer(BunServices.layer, { excludeTestServices: true })('ProcessLocks', it => {

@@ -5,7 +5,7 @@ import SimulatorScreens from '@xct/application/ports/SimulatorScreens'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
-import ProcessLocks from '#infrastructure/locks/ProcessLocks'
+import bunProcessLocks from '#infrastructure/locks/bunProcessLocks'
 import SimctlSimulatorPool from './SimctlSimulatorPool'
 import SimctlSimulatorScreens from './SimctlSimulatorScreens'
 
@@ -30,10 +30,10 @@ layer(BunServices.layer, { excludeTestServices: true })(
           const fileSystem = yield* FileSystem.FileSystem
           const caches = yield* fileSystem.makeTempDirectoryScoped()
           const pool = yield* SimulatorPool.pipe(
-            Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(ProcessLocks.layer(caches)))),
+            Effect.provide(SimctlSimulatorPool.pipe(Layer.provide(bunProcessLocks(caches)))),
           )
           const screens = yield* SimulatorScreens.pipe(
-            Effect.provide(SimctlSimulatorScreens.pipe(Layer.provide(ProcessLocks.layer(caches)))),
+            Effect.provide(SimctlSimulatorScreens.pipe(Layer.provide(bunProcessLocks(caches)))),
           )
           const listed: { devices: Record<string, Array<{ name: string; udid: string }>> } =
             JSON.parse(

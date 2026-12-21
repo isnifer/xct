@@ -55,15 +55,30 @@ const HomeCodingAgents = Layer.effect(
       },
     ]
 
+    const commandOnPath = (command: string) =>
+      Effect.forEach(
+        searchPath.split(':').filter(entry => entry.length > 0),
+        entry => fileSystem.exists(path.join(entry, command)),
+        { concurrency: 'unbounded' },
+      ).pipe(Effect.map(results => results.some(Boolean)))
+
     return CodingAgents.of({
       locate: Effect.forEach(
         agents,
         ({ agent, command, directory }) =>
-          Effect.map(fileSystem.exists(directory), exists => ({
-            agent,
-            found: exists || Bun.which(command, { PATH: searchPath }) !== null,
-            skills: agent === 'claude' ? path.join(directory, 'skills') : shared,
-          })),
+          Effect.all(
+            {
+              exists: fileSystem.exists(directory),
+              onPath: commandOnPath(command),
+            },
+            { concurrency: 'unbounded' },
+          ).pipe(
+            Effect.map(({ exists, onPath }) => ({
+              agent,
+              found: exists || onPath,
+              skills: agent === 'claude' ? path.join(directory, 'skills') : shared,
+            })),
+          ),
         { concurrency: 'unbounded' },
       ).pipe(
         Effect.map(found => ({ agents: found, shared })),

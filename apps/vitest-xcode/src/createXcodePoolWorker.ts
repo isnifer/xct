@@ -1,14 +1,13 @@
 import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import * as BunServices from '@effect/platform-bun/BunServices'
-import defineConfig from '@xct/application/config/defineConfig'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import RunTestsRequest from '@xct/application/requests/RunTestsRequest'
 import RunEvents from '@xct/application/services/RunEvents'
 import RunTestsUseCase from '@xct/application/usecases/RunTestsUseCase'
 import XctConfigFile from '@xct/infrastructure/config/XctConfigFile'
 import LastFailedTestsFile from '@xct/infrastructure/lastFailed/LastFailedTestsFile'
-import ProcessLocks from '@xct/infrastructure/locks/ProcessLocks'
+import nodeProcessLocks from '@xct/infrastructure/locks/nodeProcessLocks'
 import SimctlSimulatorPool from '@xct/infrastructure/simulators/SimctlSimulatorPool'
 import XcodebuildArtifacts from '@xct/infrastructure/xcodebuild/XcodebuildArtifacts'
 import XcodebuildSchemeCatalog from '@xct/infrastructure/xcodebuild/XcodebuildSchemeCatalog'
@@ -24,21 +23,6 @@ import type XcodePluginOptions from '#vitest-xcode/XcodePluginOptions'
 
 const XCT_CACHES = `${homedir()}/Library/Caches/xct`
 
-let configPluginRegistered = false
-
-function ensureXctConfigPlugin(): void {
-  if (configPluginRegistered || typeof Bun === 'undefined') {
-    return
-  }
-  configPluginRegistered = true
-  Bun.plugin({
-    name: '@isnifer/xct',
-    setup(build) {
-      build.module('@isnifer/xct', () => ({ exports: { defineConfig }, loader: 'object' }))
-    },
-  })
-}
-
 const xctLayer = RunTestsUseCase.layer.pipe(
   Layer.provideMerge(RunEvents.layer),
   Layer.provide(
@@ -50,8 +34,8 @@ const xctLayer = RunTestsUseCase.layer.pipe(
         Layer.provide(Layer.succeed(XcodebuildArtifacts, { directory: XCT_CACHES })),
       ),
     ).pipe(
-      Layer.provideMerge(ProcessLocks.layer(XCT_CACHES)),
-      Layer.provideMerge(BunServices.layer),
+      Layer.provideMerge(nodeProcessLocks(XCT_CACHES)),
+      Layer.provideMerge(NodeServices.layer),
     ),
   ),
 )
@@ -150,7 +134,6 @@ export default function createXcodePoolWorker(
       return data
     },
     start() {
-      ensureXctConfigPlugin()
       return Promise.resolve()
     },
     stop() {

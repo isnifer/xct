@@ -15,7 +15,7 @@ import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Stream from 'effect/Stream'
-import ProcessLocks from '#infrastructure/locks/ProcessLocks'
+import bunProcessLocks from '#infrastructure/locks/bunProcessLocks'
 import projectArtifactsFolder from './projectArtifactsFolder'
 import XcodebuildArtifacts from './XcodebuildArtifacts'
 import XcodebuildTestRunner from './XcodebuildTestRunner'
@@ -81,7 +81,7 @@ const runFixture = (
           Layer.provide(
             Layer.merge(
               Layer.succeed(XcodebuildArtifacts, { directory: caches }),
-              ProcessLocks.layer(caches),
+              bunProcessLocks(caches),
             ),
           ),
           Layer.provide(
